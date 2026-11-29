@@ -165,6 +165,10 @@ Single-pass vembrane filter over the fully-annotated SNV VCF.
 
 Output: bgzipped, tabix-indexed filtered VCF (`*.snv.filtered.vcf.gz`) plus a vembrane-derived TSV table with per-caller VAFs, ClinVar / CIViC fields, and VEP consequence + IMPACT + gnomAD AF.
 
+### IGV_REPORTS_SV
+
+`IGV_REPORTS_SV` writes self-contained [igv-reports](https://github.com/igvteam/igv-reports) HTML pages for each sample's pass-2 SVs, split into small, medium and large SVs, with the sample's reads, the user BEDs and the gnomAD SV track embedded. By default the pages use igv-reports' hosted hg38 genome, which downloads the genome sequence and the RefSeq gene track from UCSC and IGV servers at run time; behind a proxy that intercepts TLS these downloads fail with `CERTIFICATE_VERIFY_FAILED`. With `--igv_offline true` the pages are built from `--fasta`, `--cytoband_ideo` and a local RefSeq table (`--igv_gene_track`, see [Additional public downloads](#additional-public-downloads)), and nothing is downloaded. A page that still fails after three retries is skipped, so the rest of the run completes.
+
 ### SV_REPORT_INDEX (cohort-level)
 
 Collects per-sample outputs from all samples across the cohort from  `FILTER_SV`, `FILTER_CNA`, and `FILTER_SNV` modules and renders a single `index.html` interactive dashboard cohort report using [Quarto](https://quarto.org) (R/`rocker:verse` container).
@@ -316,6 +320,8 @@ nextflow run Meshinchi-Lab/lrwgs-somatic-anno-nf \
 | `--sv_reference_filter_policy` | `filter` | What to do when `sv_vcf` / `sv_clinvar` contain non-PASS records: `filter` (annotate against the PASS-only subset), `fail` (abort), `warn` (report only, use as supplied). A per-file census is always written to `reference/sv_filter_check/` |
 | `--species` | `homo_sapiens` | VEP species |
 | `--cache_version` | `115` | VEP cache version |
+| `--igv_offline` | `false` | Build the IGV reports from `--fasta` and local files only, with no downloads (see [IGV_REPORTS_SV](#igv_reports_sv)) |
+| `--igv_gene_track` | `null` | Local RefSeq table (bgzipped, `.tbi` alongside) for the IGV reports' gene track; replaces the hosted track |
 
 > **Note:** `sv_vcf` and `sv_clinvar` must be provided as bgzipped (`.vcf.gz`) files with a co-located tabix index (`.vcf.gz.tbi`). They are checked, and by default reduced to PASS records, before VEP sees them (`--sv_reference_filter_policy`); the raw files on disk are never modified.
 
@@ -415,6 +421,13 @@ wget -P data/reference https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/
 
 # ---- UCSC cytoband ideogram (IGV reports) ---------------------------------
 wget -O data/reference/cytoBandIdeo.hg38.txt.gz https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cytoBandIdeo.txt.gz
+
+# ---- RefSeq gene track (IGV reports, --igv_gene_track) -------------------
+# IGV's prebuilt hg38 RefSeq table, sorted and tabix-indexed: the same file the
+# hosted-genome reports load, so offline reports (--igv_offline) keep their gene track.
+wget -P data/reference https://s3.amazonaws.com/igv.org.genomes/hg38/refGene.sorted.txt.gz
+wget -P data/reference https://s3.amazonaws.com/igv.org.genomes/hg38/refGene.sorted.txt.gz.tbi
+# then run with: --igv_gene_track data/reference/refGene.sorted.txt.gz
 
 # ---- SAVANA contig list ---------------------------------------------------
 wget -P data/reference https://raw.githubusercontent.com/cortes-ciriano-lab/savana/refs/heads/main/example/contigs.chr.hg38.txt

@@ -13,6 +13,8 @@ process IGVREPORTS {
     path  ideogram, stageAs: 'ideogram_in/*'  // optional locally-staged cytoband file; [] to fetch from UCSC at runtime
     path  gnomad_sv_track, stageAs: 'gnomad_tracks/*'  // optional population-SV annotation track (bgzipped VCF or BED); [] to skip
     path  gnomad_sv_tbi,   stageAs: 'gnomad_tracks/*'  // tabix index for gnomad_sv_track; [] when not provided
+    path  gene_track,      stageAs: 'gene_track/*'     // optional local RefSeq table (UCSC refGene format, bgzipped); [] = hosted track
+    path  gene_track_tbi,  stageAs: 'gene_track/*'     // tabix index for gene_track; [] when not provided
 
     output:
     tuple val(meta), path("*.html") , emit: report
@@ -29,7 +31,7 @@ process IGVREPORTS {
     //     refs: RefSeq/GENCODE gene track, chromosome ideogram, etc
     //   - When `task.ext.genome` is unset, use the `--fasta <file>`
     //     report has no gene track and no ideogram unless they are also
-    //     staged via `--tracks` / `--ideogram` in `ext.args`.
+    //     staged (`gene_track`, `ideogram`); then nothing is downloaded.
     //
     // Track-config selector:
     //   When `task.ext.color_bam_by_hp` is true, the module builds
@@ -77,8 +79,12 @@ process IGVREPORTS {
         entries << '{"name":"' + it.name + '","url":"' + it.name + '","type":"alignment","format":"bam"' + bam_color_kv + bam_extra_kv + '}'
     }
     // Explicit RefSeq gene track between BAM and BED layers. The genome
-    // bundle's default gene track typically renders at the bottom of user tracks
-    if (genome_id == "hg38") {
+    // bundle's default gene track typically renders at the bottom of user tracks.
+    // A staged local table replaces the hosted one, so the report needs no download for it.
+    if (gene_track) {
+        def gene_index_kv = gene_track_tbi ? ',"indexURL":"' + gene_track_tbi.name + '"' : ''
+        entries << '{"name":"RefSeq Genes","url":"' + gene_track.name + '"' + gene_index_kv + ',"type":"annotation","format":"refgene","displayMode":"EXPANDED"}'
+    } else if (genome_id == "hg38") {
         entries << '{"name":"RefSeq Genes (hg38)","url":"https://s3.amazonaws.com/igv.org.genomes/hg38/refGene.sorted.txt.gz","indexURL":"https://s3.amazonaws.com/igv.org.genomes/hg38/refGene.sorted.txt.gz.tbi","type":"annotation","format":"refgene","displayMode":"EXPANDED"}'
     } else if (genome_id == "hg19") {
         entries << '{"name":"RefSeq Genes (hg19)","url":"https://s3.amazonaws.com/igv.org.genomes/hg19/refGene.sorted.txt.gz","indexURL":"https://s3.amazonaws.com/igv.org.genomes/hg19/refGene.sorted.txt.gz.tbi","type":"annotation","format":"refgene","displayMode":"EXPANDED"}'

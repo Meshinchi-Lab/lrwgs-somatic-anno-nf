@@ -58,6 +58,14 @@ workflow IGV_REPORTS_SV {
         ? Channel.value( file(params.gnomad_sv_tbi, checkIfExists: true) )
         : Channel.value( [] )
 
+    // ── Stage local RefSeq gene track + tbi (optional; replaces the hosted track) ──
+    def ch_gene_track = params.igv_gene_track
+        ? Channel.value( file(params.igv_gene_track, checkIfExists: true) )
+        : Channel.value( [] )
+    def ch_gene_track_tbi = params.igv_gene_track
+        ? Channel.value( file("${params.igv_gene_track}.tbi", checkIfExists: true) )
+        : Channel.value( [] )
+
     // Candidate-gene panel arrives via the `candidate_genes_ch` take input —
     // canonical source is ANNOTSV_SETUPUSERANNO.out.genes (with a workflow-
     // level fallback to the raw params file when SETUPUSERANNO is skipped).
@@ -160,9 +168,9 @@ workflow IGV_REPORTS_SV {
         }
         .set { ch_igv_large }
 
-    IGVREPORTS_SMALL( ch_igv_small, fasta_fai_ch, ch_ideogram, ch_gnomad_sv, ch_gnomad_sv_tbi )
-    IGVREPORTS_MED  ( ch_igv_med,   fasta_fai_ch, ch_ideogram, ch_gnomad_sv, ch_gnomad_sv_tbi )
-    IGVREPORTS_LARGE( ch_igv_large, fasta_fai_ch, ch_ideogram, ch_gnomad_sv, ch_gnomad_sv_tbi )
+    IGVREPORTS_SMALL( ch_igv_small, fasta_fai_ch, ch_ideogram, ch_gnomad_sv, ch_gnomad_sv_tbi, ch_gene_track, ch_gene_track_tbi )
+    IGVREPORTS_MED  ( ch_igv_med,   fasta_fai_ch, ch_ideogram, ch_gnomad_sv, ch_gnomad_sv_tbi, ch_gene_track, ch_gene_track_tbi )
+    IGVREPORTS_LARGE( ch_igv_large, fasta_fai_ch, ch_ideogram, ch_gnomad_sv, ch_gnomad_sv_tbi, ch_gene_track, ch_gene_track_tbi )
 
     emit:
     report        = IGVREPORTS_SMALL.out.report
