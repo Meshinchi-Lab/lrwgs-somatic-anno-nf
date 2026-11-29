@@ -60,6 +60,29 @@ nextflow_process {
         }
     }
 
+    test("a double quote in any column is plain text - same output as the fixture") {
+        when {
+            process {
+                """
+                def fx = "\${projectDir}/tests/fixtures/genomic_viz"
+                input[0] = [ [ id: 'cohort' ], file("\${fx}/cohort_sv_pass2_quotes.tsv", checkIfExists: true) ]
+                input[1] = file("\${fx}/cohort_cna_pass2.tsv", checkIfExists: true)
+                input[2] = file("\${fx}/cohort_snv_quotes.tsv", checkIfExists: true)
+                input[3] = file("\${fx}/cohort_sv_recurrent.map.tsv", checkIfExists: true)
+                """
+            }
+        }
+        then {
+            // quotes in columns the converters do not read (ClinVar CLNDN "See_Cases"), bare as older reports wrote them or quoted by readr (quote = "needed"), are plain text
+            assert process.success
+            def links  = process.out.links[0][1].collect { file(it) }.collectEntries { [ (it.name): it ] }
+            def labels = process.out.labels[0][1].collect { file(it) }.collectEntries { [ (it.name): it ] }
+            assert links['cohort.links.txt'].readLines().size() == 5
+            assert labels['cohort.labels.txt'].readLines().collect { it.split(' ')[3] } as Set == ['BCL11B','RUNX1','AFF3','TLX3','OLIG2','IFNAR1','NOTCH1'] as Set
+            assert file(process.out.counts[0][1]).readLines().find { it.startsWith('cohort\t') } == 'cohort\t5\t3\t7\t1\t2\t1\t0\t1'
+        }
+    }
+
     test("no recurrence map, no snv - uniform thickness") {
         when {
             process {

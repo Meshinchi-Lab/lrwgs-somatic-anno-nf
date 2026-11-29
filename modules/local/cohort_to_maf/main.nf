@@ -1,7 +1,7 @@
 // modules/local/cohort_to_maf/main.nf
 // Reshape the pass-1 cohort TSVs into maftools inputs: a MAF (SNV + SV rows), a
 // copy-number table, an optional clinical table and the oncoprint gene list.
-// csvtk selects columns by name; awk does the reshaping. No Python/R.
+// Columns are selected by name and awk does the reshaping. No Python/R.
 //
 // Rules (spec 6.2):
 //   SNV rows : SYMBOL present; class from the VEP lookup (first `&` term); sentinels
@@ -39,8 +39,8 @@
 // every gene after the first on a multi-gene DEL/DUP/INV row. Two or more non-CN rows for
 // one gene in one sample render as Multi_Hit; that is maftools' convention.
 //
-// Limits: busybox awk/sort; csvtk re-quotes a field containing a double quote (the report
-// tables carry none); the clinical table is read from the SV table only, so a sample with
+// Limits: busybox awk/sort; the tables are read as plain TSV (no quoting; csvtk itself is no
+// longer called, the image is unchanged); the clinical table is read from the SV table only, so a sample with
 // CNA/SNV rows but no SV row gets no clinical row.
 process COHORT_TO_MAF {
     tag "${meta.id}"
@@ -83,11 +83,31 @@ process COHORT_TO_MAF {
     """
     set -euo pipefail
 
-    # One csvtk call per file, matched with a here-string: no pipe, so grep -q's early
-    # exit cannot SIGPIPE csvtk and turn pipefail into a false "missing column".
+    # The tables are read with shell and awk, which take every character literally. The
+    # columns read here (IDs, coordinates, genes, tiers) never hold a quote, tab or newline;
+    # other columns may hold quotes (ClinVar CLNDN carries "See_Cases"): bare in tables from
+    # reports before 2026-11-29, quoted by readr (quote = "needed") since. csvtk is not used:
+    # it fails on a bare quote, and with -l merges the fields after one that starts with a
+    # quote. Header names are matched with a here-string: no pipe into grep -q, so its early
+    # exit cannot SIGPIPE a writer under pipefail.
+    header_names() {
+        local h=""
+        IFS= read -r h < "\$1" || [ -n "\$h" ] || return 1
+        tr '\\t' '\\n' <<< "\$h"
+    }
+    # The named columns of a TSV, in the order given, header row included.
+    tsv_cut() {
+        awk -F'\\t' -v OFS='\\t' -v want="\$1" '
+            NR == 1 {
+                n = split(want, w, ",")
+                for (i = 1; i <= NF; i++) col[\$i] = i
+                for (j = 1; j <= n; j++) if (!(w[j] in col)) { print "ERROR: " FILENAME " lacks column " w[j] > "/dev/stderr"; exit 1 }
+            }
+            { out = \$(col[w[1]]); for (j = 2; j <= n; j++) out = out OFS \$(col[w[j]]); print out }' "\$2"
+    }
     require_cols() {
         f="\$1"; shift
-        hdr="\$(csvtk headers -t "\$f")" || { echo "ERROR: cannot read a header from \$f" >&2; exit 1; }
+        hdr="\$(header_names "\$f")" || { echo "ERROR: cannot read a header from \$f" >&2; exit 1; }
         missing=""
         for c in "\$@"; do
             grep -qxF -- "\$c" <<< "\$hdr" || missing="\$missing \$c"
@@ -102,21 +122,21 @@ process COHORT_TO_MAF {
     [ -z "${snv_in}" ] || require_cols ${snv_in} SAMPLE CHROM POS REF ALT SYMBOL Consequence driver_tier
 
     # ---- projections --------------------------------------------------------------
-    csvtk cut -t -f SAMPLE,ID,CHROM,POS,END,REF,ALT,SVTYPE,driver_tier,Candidate_genes,gene_name_left,gene_name_right,gene_source_left,gene_source_right,breakpoint ${sv_tsv} > sv.proj.tsv
+    tsv_cut SAMPLE,ID,CHROM,POS,END,REF,ALT,SVTYPE,driver_tier,Candidate_genes,gene_name_left,gene_name_right,gene_source_left,gene_source_right,breakpoint ${sv_tsv} > sv.proj.tsv
     if [ -n "${cna_in}" ]; then
-        csvtk cut -t -f SAMPLE,CHROM,POS,END,WAKHAN_TYPE,driver_tier,Candidate_genes ${cna_in} > cna.proj.tsv
+        tsv_cut SAMPLE,CHROM,POS,END,WAKHAN_TYPE,driver_tier,Candidate_genes ${cna_in} > cna.proj.tsv
     else
         printf 'SAMPLE\\tCHROM\\tPOS\\tEND\\tWAKHAN_TYPE\\tdriver_tier\\tCandidate_genes\\n' > cna.proj.tsv
     fi
     if [ -n "${snv_in}" ]; then
-        csvtk cut -t -f SAMPLE,CHROM,POS,REF,ALT,SYMBOL,Consequence,driver_tier ${snv_in} > snv.proj.tsv
+        tsv_cut SAMPLE,CHROM,POS,REF,ALT,SYMBOL,Consequence,driver_tier ${snv_in} > snv.proj.tsv
     else
         printf 'SAMPLE\\tCHROM\\tPOS\\tREF\\tALT\\tSYMBOL\\tConsequence\\tdriver_tier\\n' > snv.proj.tsv
     fi
     # Clinical columns are optional; the SV table carries them when sample metadata was supplied.
-    svhdr="\$(csvtk headers -t ${sv_tsv})"
+    svhdr="\$(header_names ${sv_tsv})"
     if grep -qxF sex <<< "\$svhdr" && grep -qxF etp <<< "\$svhdr"; then
-        csvtk cut -t -f SAMPLE,sex,etp ${sv_tsv} > clin.proj.tsv
+        tsv_cut SAMPLE,sex,etp ${sv_tsv} > clin.proj.tsv
     else
         printf 'SAMPLE\\tsex\\tetp\\n' > clin.proj.tsv
     fi

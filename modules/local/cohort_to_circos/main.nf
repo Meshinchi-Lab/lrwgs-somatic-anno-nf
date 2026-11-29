@@ -1,7 +1,7 @@
 // modules/local/cohort_to_circos/main.nf
 // Reshape the report's pass-1 cohort TSVs into Circos text tracks: one set for the
-// cohort and one per sample. csvtk selects columns BY NAME (the real TSVs have ~100
-// columns; the fixtures have 18), awk does the relational work. No Python/R.
+// cohort and one per sample. Columns are selected BY NAME (the real TSVs have ~100
+// columns; the fixtures have 18) and awk does the relational work. No Python/R.
 //
 // Encodings (spec 6.1):
 //   links   : one line per SV; INS skipped. A BND pair (SAMPLE + ID minus _1/_2) is drawn
@@ -23,8 +23,8 @@
 //   are skipped and reported on stderr.
 //
 // Limits: busybox awk keeps every output file open (3 per sample + 4); at ulimit -n 1024
-// that is ~340 samples, failing loudly with "Too many open files". csvtk re-quotes a field
-// containing a double quote; the report tables carry none.
+// that is ~340 samples, failing loudly with "Too many open files". The tables are read as
+// plain TSV (no quoting, see step 1); csvtk itself is no longer called, the image is unchanged.
 process COHORT_TO_CIRCOS {
     tag "${meta.id}"
     label 'process_single'
@@ -59,11 +59,31 @@ process COHORT_TO_CIRCOS {
     set -euo pipefail
 
     # ---- 1. Required columns: fail fast, naming every missing column -----------------
-    # One csvtk call per file, matched with a here-string: no pipe, so grep -q's early
-    # exit cannot SIGPIPE csvtk and turn pipefail into a false "missing column".
+    # The tables are read with shell and awk, which take every character literally. The
+    # columns read here (IDs, coordinates, genes, tiers) never hold a quote, tab or newline;
+    # other columns may hold quotes (ClinVar CLNDN carries "See_Cases"): bare in tables from
+    # reports before 2026-11-29, quoted by readr (quote = "needed") since. csvtk is not used:
+    # it fails on a bare quote, and with -l merges the fields after one that starts with a
+    # quote. Header names are matched with a here-string: no pipe into grep -q, so its early
+    # exit cannot SIGPIPE a writer under pipefail.
+    header_names() {
+        local h=""
+        IFS= read -r h < "\$1" || [ -n "\$h" ] || return 1
+        tr '\\t' '\\n' <<< "\$h"
+    }
+    # The named columns of a TSV, in the order given, header row included.
+    tsv_cut() {
+        awk -F'\\t' -v OFS='\\t' -v want="\$1" '
+            NR == 1 {
+                n = split(want, w, ",")
+                for (i = 1; i <= NF; i++) col[\$i] = i
+                for (j = 1; j <= n; j++) if (!(w[j] in col)) { print "ERROR: " FILENAME " lacks column " w[j] > "/dev/stderr"; exit 1 }
+            }
+            { out = \$(col[w[1]]); for (j = 2; j <= n; j++) out = out OFS \$(col[w[j]]); print out }' "\$2"
+    }
     require_cols() {
         f="\$1"; shift
-        hdr="\$(csvtk headers -t "\$f")" || { echo "ERROR: cannot read a header from \$f" >&2; exit 1; }
+        hdr="\$(header_names "\$f")" || { echo "ERROR: cannot read a header from \$f" >&2; exit 1; }
         missing=""
         for c in "\$@"; do
             grep -qxF -- "\$c" <<< "\$hdr" || missing="\$missing \$c"
@@ -78,19 +98,19 @@ process COHORT_TO_CIRCOS {
     [ -z "${snv_in}" ] || require_cols ${snv_in} SAMPLE CHROM POS SYMBOL driver_tier
 
     # ---- 2. Project to fixed column orders so awk can use positional fields -----------
-    csvtk cut -t -f SAMPLE,ID,CHROM,POS,END,SVTYPE,breakpoint,driver_tier,Gene_name_display,gene_name_left,gene_name_right,gene_source_left,gene_source_right ${sv_tsv} > sv.proj.tsv
+    tsv_cut SAMPLE,ID,CHROM,POS,END,SVTYPE,breakpoint,driver_tier,Gene_name_display,gene_name_left,gene_name_right,gene_source_left,gene_source_right ${sv_tsv} > sv.proj.tsv
     if [ -n "${cna_in}" ]; then
-        csvtk cut -t -f SAMPLE,CHROM,POS,END,WAKHAN_TYPE,driver_tier,Candidate_genes ${cna_in} > cna.proj.tsv
+        tsv_cut SAMPLE,CHROM,POS,END,WAKHAN_TYPE,driver_tier,Candidate_genes ${cna_in} > cna.proj.tsv
     else
         printf 'SAMPLE\\tCHROM\\tPOS\\tEND\\tWAKHAN_TYPE\\tdriver_tier\\tCandidate_genes\\n' > cna.proj.tsv
     fi
     if [ -n "${snv_in}" ]; then
-        csvtk cut -t -f SAMPLE,CHROM,POS,SYMBOL,driver_tier ${snv_in} > snv.proj.tsv
+        tsv_cut SAMPLE,CHROM,POS,SYMBOL,driver_tier ${snv_in} > snv.proj.tsv
     else
         printf 'SAMPLE\\tCHROM\\tPOS\\tSYMBOL\\tdriver_tier\\n' > snv.proj.tsv
     fi
     if [ -n "${map_in}" ]; then
-        csvtk cut -t -f source_id,n_any ${map_in} > rec.proj.tsv
+        tsv_cut source_id,n_any ${map_in} > rec.proj.tsv
     else
         printf 'source_id\\tn_any\\n' > rec.proj.tsv
     fi

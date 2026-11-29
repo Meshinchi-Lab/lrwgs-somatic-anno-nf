@@ -2126,7 +2126,10 @@ if (!is.null(jm_join)) {
 # Gene_name_display + CytoBand_display + has_mate columns included). The
 # SV_REPORT_INDEX module declares `optional: true` on tsv_sv so the write
 # being suppressed by the chunk-level guard is OK when pass2 is empty.
-readr::write_tsv(pass2_clean, "cohort_sv_pass2.tsv", na = "NA")
+# quote = "needed" (write_tsv's default is "none"): a field holding a quote, tab or
+# newline is written quoted with inner quotes doubled, as vembrane writes its tables,
+# so the value reads back exactly (ClinVar CLNDN carries "See_Cases").
+readr::write_tsv(pass2_clean, "cohort_sv_pass2.tsv", na = "NA", quote = "needed")
 ```
 
 ```{r load-cna-pass2}
@@ -2363,7 +2366,7 @@ if (all(c("CHROM", "CytoBand") %in% names(cna_pass2_clean))) {
 
 cna_pass2_clean <- merge_sample_metadata(cna_pass2_clean)
 
-readr::write_tsv(cna_pass2_clean, "cohort_cna_pass2.tsv", na = "NA")
+readr::write_tsv(cna_pass2_clean, "cohort_cna_pass2.tsv", na = "NA", quote = "needed")   # see cohort_sv_pass2.tsv
 ```
 
 ```{r load-snv}
@@ -2436,7 +2439,7 @@ snv_long <- merge_sample_metadata(snv_long)
 
 # Emit cohort TSV (full schema, including columns not shown in DT). Optional
 # output of the SV_REPORT_INDEX module.
-readr::write_tsv(snv_long, "cohort_snv.tsv", na = "NA")
+readr::write_tsv(snv_long, "cohort_snv.tsv", na = "NA", quote = "needed")   # see cohort_sv_pass2.tsv
 ```
 
 ```{r disco-plot-prep}
@@ -3608,7 +3611,7 @@ if (exists("pass2_clean") && is.data.frame(pass2_clean) &&
     # Fixed descriptive name, matching the disco_plot_*/lollipop_* convention
     # used elsewhere in protein_paint_out/ (no PREFIX variable exists here).
     .out <- file.path("protein_paint_out", "sv_tier1_2.svfusion.txt")
-    readr::write_tsv(pp_sv_fusion, .out, na = "")
+    readr::write_tsv(pp_sv_fusion, .out, na = "", quote = "needed")
     # fusioneditor expects `input` = the ENTIRE file as one string, "\n" line
     # breaks, tab-separated, header first. toJSON(auto_unbox) emits a correctly
     # escaped JS string literal.
