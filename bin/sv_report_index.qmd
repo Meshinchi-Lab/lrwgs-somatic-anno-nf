@@ -4551,24 +4551,6 @@ render_data_dict(
 
 The `params$candidate_genes` panel and customized BED files from `nextflow.config` are found in `results/annotsv/setupuseranno/` for down-stream investigations.
 
-```{r disco-plot-status}
-#| eval: !expr isTRUE(params$disco_enable)
-
-if (!exists("mlst_all") || nrow(mlst_all) == 0) {
-  cat("**No Tier-1 variants to display in DISCO plot.** ",
-      "The plot is populated from driver_tier == 1 records across SV BNDs, ",
-      "CNAs, and SNVs — none survived Tier-1 promotion in this run.", sep = "")
-} else {
-  n_snv <- sum(mlst_all$dt == 1, na.rm = TRUE)
-  n_cna <- sum(mlst_all$dt == 4, na.rm = TRUE)
-  n_bnd <- sum(mlst_all$dt == 2, na.rm = TRUE)
-  cat(sprintf("**Tier-1 variants displayed:** %d SNV point mutation(s), %d CNA segment(s), %d BND fusion(s). ",
-              n_snv, n_cna, n_bnd),
-      sprintf("Backend: `%s`. CNA `value` = log2(pmax(TCN, 0.25) / 2) — 0 = diploid, +1 = 4-copy amp, -1 = 1-copy loss.",
-              params$proteinpaint_host), sep = "")
-}
-```
-
 
 **Citations**
 
