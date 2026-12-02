@@ -3068,10 +3068,6 @@ runproteinpaint({
 });
 </script>
 
-::: {style="font-size:0.85em; color:#666; margin-top:6px;"}
-Cohort DISCO plot &mdash; `r n_cohort_snv` SNV / `r n_cohort_cna` CNA / `r n_cohort_bnd` BND across `r n_cohort_samples` sample(s). Backend: `` `r pp_host` ``.
-:::
-
 
 
 ```{r disco-plot-sample-statement, results = "asis", echo = FALSE}
