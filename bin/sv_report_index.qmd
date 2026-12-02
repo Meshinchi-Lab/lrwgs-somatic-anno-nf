@@ -780,6 +780,26 @@ assign_driver_tier_cna <- function(st19_amp_name, st19_del_name,
 #   Tier 2 = ClinVar pathogenic/likely_pathogenic OR candidate-gene member
 #   Tier 3 = neither ( SIFT deleterious / PolyPhen damaging predictions) 
 # Tie-breaker `tier_score` = max(CLAIRSTO_VAF, DEEPSOMATIC_VAF) — somatic. ties broken by higher confidence in the somatic call.
+# Short protein-change label from VEP's HGVS (`--hgvs`): "ENSP00000493543.1:p.Val600Glu"
+# -> "V600E", "...:p.Ala68GlyfsTer51" -> "A68Gfs*51", "...:p.Arg201Ter" -> "R201*",
+# synonymous "...:p.Leu12%3D" -> "L12=". Without a protein change, the c. notation
+# without its transcript ("ENST...:c.611+1G>A" -> "c.611+1G>A"); NA when neither is set.
+aa3_to_1 <- c(Ala = "A", Arg = "R", Asn = "N", Asp = "D", Cys = "C", Gln = "Q", Glu = "E",
+              Gly = "G", His = "H", Ile = "I", Leu = "L", Lys = "K", Met = "M", Phe = "F",
+              Pro = "P", Ser = "S", Thr = "T", Trp = "W", Tyr = "Y", Val = "V", Ter = "*",
+              Sec = "U", Pyl = "O", Xaa = "X")
+hgvs_short <- function(hgvsp, hgvsc = NA_character_) {
+  p <- as.character(hgvsp)
+  has_p <- !is.na(p) & nzchar(p) & p != "NA"
+  p <- gsub("%3D", "=", sub("^[^:]*:p\\.", "", p), fixed = TRUE)
+  for (k in names(aa3_to_1)) p <- gsub(k, aa3_to_1[[k]], p, fixed = TRUE)
+  p <- sub("^\\((.*)\\)$", "\\1", p)       # predicted consequences are written p.(...)
+  p[!has_p] <- NA_character_
+  c_ <- as.character(hgvsc)
+  c_ <- ifelse(!is.na(c_) & nzchar(c_) & c_ != "NA", sub("^[^:]*:", "", c_), NA_character_)
+  dplyr::coalesce(p, c_)
+}
+
 assign_driver_tier_snv <- function(onc, clnsig, candidate_genes,
                                     clairsto_vaf, deepsomatic_vaf) {
   onc_str    <- as.character(onc)
@@ -1259,6 +1279,7 @@ qmd_computed_defs <- tibble::tribble(
   "CNA_TYPE",         "Copy-number call type: DUP (gain) or DEL (loss) from the record's ALT, or LOH when one haplotype CN is 0 and the other >= 1 at TCN >= 2 (the DUP and DEL halves of a Wakhan CNLOH record, collapsed into one row; a 1:0 segment at TCN 1 stays DEL). Selects the ST19 entries used for the tier (DUP: AMP/GAIN; DEL and LOH: DEL/LOSS) and the colour",
   "WAKHAN_TYPE",      "Wakhan classification parsed from WAKHAN_ID (GAIN, LOSS, CNLOH), preserved from the caller",
   "second_hit",       "Candidate-gene SNV/SV inside an LOH or loss segment of the same sample: a possible second hit (biallelic). Lists the CNA-table segment(s), e.g. \"LOH chr9:0-22504484 (TCN 2, 2:0)\" or \"LOSS chr10:...\" (TCN <= 1); SNV by POS, SV by POS or (non-BND) END; empty otherwise. Tiers are unchanged",
+  "Protein_change",   "Short protein change from VEP HGVSp (e.g. V600E, A68Gfs*51, R201*); empty when VEP gives no protein change",
   "GERMLINE_RESCUE",  "Original caller label of a germline-labelled call rescued in a candidate-gene coding exon (somatic ClinVar evidence or a rare loss-of-function); empty for normal calls",
   "Existing_variation", "Known variants co-located with the call, from the VEP cache (dbSNP rs IDs, COSMIC COSV IDs); alleles are matched where the source publishes them. Joined with \"&\" by FILTER_SNV",
   "SOMATIC",          "VEP somatic flag for each Existing_variation ID, in the same order and joined with \"&\": 1 = known somatic variant (e.g. COSMIC), 0 = not",
@@ -2562,6 +2583,9 @@ snv_tier_tbl <- assign_driver_tier_snv(
 )
 snv_long <- bind_cols(snv_long, snv_tier_tbl)
 
+# Short protein change ("V600E", "A68Gfs*51") from VEP's HGVSp; "" without one.
+snv_long$Protein_change <- if ("HGVSp" %in% names(snv_long)) dplyr::coalesce(hgvs_short(snv_long$HGVSp), "") else ""
+
 # second_hit: candidate-gene SNV inside an LOH / loss segment of the same sample
 # (second_hit_flag, chunk loh-helpers; cna_segments from sv-second-hit). Tier unchanged.
 snv_long$second_hit <- second_hit_flag(snv_long, cna_segments)
@@ -2607,7 +2631,7 @@ mlst_snv <- if (exists("snv_long") && nrow(snv_long) > 0 &&
       alt      = ALT,
       gene     = dplyr::coalesce(SYMBOL, "intergenic"),
       isoform  = dplyr::coalesce(Feature, "unknown"),
-      mname    = dplyr::coalesce(HGVSp, HGVSc, ""),
+      mname    = dplyr::coalesce(hgvs_short(HGVSp, HGVSc), ""),
       class    = disco_snv_class(Consequence),
       sample   = if ("sample_id" %in% names(snv_long))
                    dplyr::coalesce(sample_id, SAMPLE) else SAMPLE
@@ -2879,7 +2903,7 @@ lollipop_variants <- if (nrow(tier1_snv) == 0) tibble::tibble() else {
       chr    = if (all(startsWith(as.character(CHROM), "chr"))) as.character(CHROM)
                else paste0("chr", CHROM),
       pos    = suppressWarnings(as.integer(POS)),
-      mname  = dplyr::coalesce(HGVSp, HGVSc, ""),
+      mname  = dplyr::coalesce(hgvs_short(HGVSp, HGVSc), ""),
       class  = snv_class_from_consequence(Consequence),
       dt     = 1L,
       ref    = REF, alt = ALT, sample = sample_vals,
@@ -4079,7 +4103,7 @@ snv_display_cols <- c(
   "CHROM", "POS", "ID", "REF", "ALT", "CALLER", "GERMLINE_RESCUE",
   "CLAIRSTO_VAF", "DEEPSOMATIC_VAF",
   "SYMBOL", "Consequence", "IMPACT",
-  "HGVSc", "HGVSp", "SIFT", "PolyPhen",
+  "Protein_change", "HGVSc", "HGVSp", "SIFT", "PolyPhen",
   "gnomADg_AF", "Existing_variation", "SOMATIC", "CLNSIG", "CLNREVSTAT",
   "SCI", "ONC",
   # CIViC-derived interpretive columns (parsed from CIVIC INFO field).
@@ -4460,7 +4484,7 @@ snv_dict_cols <- intersect(c(
   "CHROM", "POS", "ID", "REF", "ALT", "CALLER", "GERMLINE_RESCUE",
   "CLAIRSTO_VAF", "DEEPSOMATIC_VAF",
   "SYMBOL", "Consequence", "IMPACT",
-  "HGVSc", "HGVSp", "SIFT", "PolyPhen",
+  "Protein_change", "HGVSc", "HGVSp", "SIFT", "PolyPhen",
   "gnomADg_AF", "Existing_variation", "SOMATIC", "CLNSIG", "CLNREVSTAT",
   "SCI", "ONC",
   "CIViC_Consequence", "CIViC_SYMBOL",

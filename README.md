@@ -148,7 +148,7 @@ Layered annotation of the consensus SNV VCF:
 
 1. `BCFTOOLS_ANNOTATE_CLINVAR_SNV` — copy ClinVar INFO fields (`CLNSIG`, `CLNDN`, `CLNREVSTAT`, `SCI`, `ONC`, etc.) from the normalized ClinVar VCF via `bcftools annotate -c INFO/...`. Uses SETUPCLINVAR's output (Bioconductor-normalised chr-prefixed ClinVar VCF with 2024 somatic-specific tags SCI + ONC preserved).
 2. `BCFTOOLS_ANNOTATE_CIVIC_SNV` — copy `INFO/VT` (CIViC Variant Name) and `INFO/CIVIC` (40-field pipe-encoded CIViC assertion payload) from SETUPCIVIC's output. CIViC's raw INFO field is named `CSQ`; SETUPCIVIC renames it to `CIVIC` via `bcftools annotate --rename-annots` so it doesn't collide with VEP's downstream CSQ.
-3. `ENSEMBLVEP_VEP_SNV` — VEP consequence + IMPACT + gnomAD frequency (`--af_gnomade --af_gnomadg`) in a fresh `INFO/CSQ` field. Runs offline with `--pick_allele_gene` (one consequence per allele+gene, canonical transcript preferred) and `--sift b --polyphen b`.
+3. `ENSEMBLVEP_VEP_SNV` — VEP consequence + IMPACT + gnomAD frequency (`--af_gnomade --af_gnomadg`) in a fresh `INFO/CSQ` field. Runs offline with `--pick_allele_gene` (one consequence per allele+gene, canonical transcript preferred), `--hgvs` (HGVSc / HGVSp, using the reference FASTA) and `--sift b --polyphen b`. The report shows the protein change in short form (`Protein_change`, e.g. V600E) and uses it for the ProteinPaint lollipop and DISCO labels.
 4. `BCFTOOLS_SORT_ANNOTATIONS_SNV` — final sort + tabix index.
 
 Output: fully-annotated SNV VCF with ClinVar + CIViC + VEP annotations, feeds FILTER_SNV.
