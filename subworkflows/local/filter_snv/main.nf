@@ -3,7 +3,8 @@
 // Single-pass vembrane filter for somatic SNVs.
 //
 // Structure:
-//   (A or B or C or D) AND gnomADg_AF-rarity-gate
+//   ( (no GERMLINE_RESCUE tag AND (A or B or C or D))
+//     OR (GERMLINE_RESCUE tag AND (C or B2 or L)) ) AND gnomADg_AF-rarity-gate
 //
 //   A. CLNSIG pathogenic-leaning (clinical override; gene-agnostic)
 //   B. SCI Tier I/II somatic clinical impact (2024 fields)
@@ -39,6 +40,19 @@
 // Candidate gene panel constraint is in clause D only. If params.candidate_genes
 // is null/empty, the gene predicate is dropped from clause D at Groovy-string
 // assembly time so vembrane doesn't error on an undefined AUX key.
+//
+// Germline-labelled rescue (records carrying INFO/GERMLINE_RESCUE, added by
+// MERGE_SNV when params.snv_germline_rescue is true): a caller called these
+// germline, and almost all such calls in candidate-gene coding exons are real
+// germline variants, so A and D do not apply. They pass only on
+//   C.  ONC Oncogenic / Likely_oncogenic, or
+//   B.  SCI Tier I / II, or
+//   L.  a loss-of-function consequence (frameshift_variant, stop_gained,
+//       splice_acceptor_variant, splice_donor_variant, start_lost) with gnomAD
+//       exome AND genome AF < snv_germline_rescue_max_af (missing = 0) and
+//       CLNSIG not Benign / Likely_benign / Benign/Likely_benign.
+//   ANN["Consequence"] is a list of SO terms in vembrane (VEP joins them with
+//   "&"), hence the any(...) membership test.
 
 include { VEMBRANE_FILTER_WITH_AUX } from '../../../modules/local/vembrane/filter_with_aux/main'
 include { VEMBRANE_TABLE as VEMBRANE_TABLE_SNV } from '../../../modules/nf-core/vembrane/table/main'
@@ -59,28 +73,56 @@ workflow FILTER_SNV {
 
     def snv_min_vaf       = params.snv_min_vaf       ?: 0.05
     def snv_gnomad_af_max = params.snv_gnomad_af_max ?: 0.01
+    def germline_max_af   = params.snv_germline_rescue_max_af ?: 0.001
+
+    // SCI Tier I / II, matched exactly (clause B and the germline rescue). ClinVar's
+    // SCI values are Tier_I_-_Strong, Tier_II_-_Potential, Tier_III_-_Unknown,
+    // Tier_IV_-_Benign/Likely_benign and no_classification_for_the_single_variant,
+    // so a startswith("Tier_I") test would also admit Tier III and Tier IV.
+    def sci_tier_1_2 = 'str(INFO.get("SCI") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Tier_I_-_Strong", "Tier_II_-_Potential")'
 
     def filter_expr = """'(
         (
-            str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Pathogenic", "Likely_pathogenic", "Pathogenic_low_penetrance", "Likely_pathogenic_low_penetrance", "Drug_response")
-            or
-            str(INFO.get("SCI") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .").startswith("Tier_I")
-            or
-            str(INFO.get("ONC") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Oncogenic", "Likely_oncogenic")
+            (
+                INFO.get("GERMLINE_RESCUE") is None
+                and (
+                    str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Pathogenic", "Likely_pathogenic", "Pathogenic_low_penetrance", "Likely_pathogenic_low_penetrance", "Drug_response")
+                    or
+                    ${sci_tier_1_2}
+                    or
+                    str(INFO.get("ONC") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Oncogenic", "Likely_oncogenic")
+                    or
+                    (
+                        ANN.get("IMPACT", "") in ("HIGH", "MODERATE")
+                        and max([v for v in (INFO.get("CLAIRSTO_VAF"), INFO.get("DEEPSOMATIC_VAF")) if v is not None] or [0.0]) >= ${snv_min_vaf}
+                        and str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("Benign", "Likely_benign")
+                        and "deleterious" in str(ANN.get("SIFT") or "").lower()
+                        and "damaging" in str(ANN.get("PolyPhen") or "").lower()
+                        ${gene_clause}
+                    )
+                )
+            )
             or
             (
-                ANN.get("IMPACT", "") in ("HIGH", "MODERATE")
-                and max([v for v in (INFO.get("CLAIRSTO_VAF"), INFO.get("DEEPSOMATIC_VAF")) if v is not None] or [0.0]) >= ${snv_min_vaf}
-                and str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("Benign", "Likely_benign")
-                and "deleterious" in str(ANN.get("SIFT") or "").lower()
-                and "damaging" in str(ANN.get("PolyPhen") or "").lower()
-                ${gene_clause}
+                INFO.get("GERMLINE_RESCUE") is not None
+                and (
+                    str(INFO.get("ONC") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Oncogenic", "Likely_oncogenic")
+                    or
+                    ${sci_tier_1_2}
+                    or
+                    (
+                        any(c in ("frameshift_variant", "stop_gained", "splice_acceptor_variant", "splice_donor_variant", "start_lost") for c in (ANN.get("Consequence") or []))
+                        and (ANN.get("gnomADe_AF") or 0.0) < ${germline_max_af}
+                        and (ANN.get("gnomADg_AF") or 0.0) < ${germline_max_af}
+                        and str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("Benign", "Likely_benign", "Benign/Likely_benign")
+                    )
+                )
             )
         )
         and (ANN.get("gnomADg_AF") or 0.0) < ${snv_gnomad_af_max}
     )'""".stripIndent().replaceAll('\\n', ' ').replaceAll(' +', ' ')
 
-    def table_expr = '''CHROM, POS, ID, REF, ALT, INFO.get("CALLER", ""), INFO.get("CLAIRSTO_VAF", ""), INFO.get("CLAIRSTO_DP", ""), INFO.get("DEEPSOMATIC_VAF", ""), INFO.get("DEEPSOMATIC_DP", ""), ANN.get("Consequence", ""), ANN.get("IMPACT", ""), ANN.get("SYMBOL", ""), ANN.get("BIOTYPE", ""), ANN.get("Feature", ""), ANN.get("HGVSc", ""), ANN.get("HGVSp", ""), ANN.get("SIFT", ""), ANN.get("PolyPhen", ""), ANN.get("gnomADg_AF", ""), ANN.get("gnomADe_AF", ""), "&".join(str(x) for x in (ANN.get("Existing_variation") or [])), "&".join(str(x) for x in (ANN.get("SOMATIC") or [])), INFO.get("CLNSIG", ""), INFO.get("CLNDN", ""), INFO.get("CLNREVSTAT", ""), INFO.get("SCI", ""), INFO.get("SCIDN", ""), INFO.get("SCIREVSTAT", ""), INFO.get("ONC", ""), INFO.get("ONCDN", ""), INFO.get("ONCREVSTAT", ""), INFO.get("ONCCONF", ""), INFO.get("GENEINFO", ""), INFO.get("RS", ""), INFO.get("VT", ""), INFO.get("CIVIC", "")'''
+    def table_expr = '''CHROM, POS, ID, REF, ALT, INFO.get("CALLER", ""), INFO.get("GERMLINE_RESCUE", ""), INFO.get("CLAIRSTO_VAF", ""), INFO.get("CLAIRSTO_DP", ""), INFO.get("DEEPSOMATIC_VAF", ""), INFO.get("DEEPSOMATIC_DP", ""), ANN.get("Consequence", ""), ANN.get("IMPACT", ""), ANN.get("SYMBOL", ""), ANN.get("BIOTYPE", ""), ANN.get("Feature", ""), ANN.get("HGVSc", ""), ANN.get("HGVSp", ""), ANN.get("SIFT", ""), ANN.get("PolyPhen", ""), ANN.get("gnomADg_AF", ""), ANN.get("gnomADe_AF", ""), "&".join(str(x) for x in (ANN.get("Existing_variation") or [])), "&".join(str(x) for x in (ANN.get("SOMATIC") or [])), INFO.get("CLNSIG", ""), INFO.get("CLNDN", ""), INFO.get("CLNREVSTAT", ""), INFO.get("SCI", ""), INFO.get("SCIDN", ""), INFO.get("SCIREVSTAT", ""), INFO.get("ONC", ""), INFO.get("ONCDN", ""), INFO.get("ONCREVSTAT", ""), INFO.get("ONCCONF", ""), INFO.get("GENEINFO", ""), INFO.get("RS", ""), INFO.get("VT", ""), INFO.get("CIVIC", "")'''
 
     // Filter
     vembrane_input_ch = annotated_vcf.join( annotated_tbi, by: 0 )

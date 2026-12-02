@@ -1256,8 +1256,10 @@ qmd_computed_defs <- tibble::tribble(
   "ST19_hit",         "One-line summary of the top 3 SVTYPE-matched ST19 T-ALL recurrent-CNV BED hits (AMP / DEL / GAIN / LOSS union, ordered by score desc; format: \"hit1 [s1]; hit2 [s2]; hit3 [s3]\")",
   "ST19_name",        "Top-3 ST19 hit names (score-ordered), pipe-joined; consolidated from name_ST19_Alterations.CNV.Recurrent_{AMP,DEL,GAIN,LOSS}",
   "ST19_score",       "Top-3 ST19 hit scores, paired positionally with ST19_name; consolidated from score_ST19_Alterations.CNV.Recurrent_{AMP,DEL,GAIN,LOSS}",
-  "CNA_TYPE",         "Wakhan copy-number call type derived from CN1/CN2 (GAIN, LOSS, CNLOH); drives tier assignment and colour palette",
-  "WAKHAN_TYPE",      "Raw Wakhan classification (integer/integer/cnloh/…), preserved from the caller",
+  "CNA_TYPE",         "Copy-number call type: DUP (gain) or DEL (loss) from the record's ALT, or LOH when one haplotype CN is 0 and the other >= 1 at TCN >= 2 (the DUP and DEL halves of a Wakhan CNLOH record, collapsed into one row; a 1:0 segment at TCN 1 stays DEL). Selects the ST19 entries used for the tier (DUP: AMP/GAIN; DEL and LOH: DEL/LOSS) and the colour",
+  "WAKHAN_TYPE",      "Wakhan classification parsed from WAKHAN_ID (GAIN, LOSS, CNLOH), preserved from the caller",
+  "second_hit",       "Candidate-gene SNV/SV inside an LOH or loss segment of the same sample: a possible second hit (biallelic). Lists the CNA-table segment(s), e.g. \"LOH chr9:0-22504484 (TCN 2, 2:0)\" or \"LOSS chr10:...\" (TCN <= 1); SNV by POS, SV by POS or (non-BND) END; empty otherwise. Tiers are unchanged",
+  "GERMLINE_RESCUE",  "Original caller label of a germline-labelled call rescued in a candidate-gene coding exon (somatic ClinVar evidence or a rare loss-of-function); empty for normal calls",
   "Existing_variation", "Known variants co-located with the call, from the VEP cache (dbSNP rs IDs, COSMIC COSV IDs); alleles are matched where the source publishes them. Joined with \"&\" by FILTER_SNV",
   "SOMATIC",          "VEP somatic flag for each Existing_variation ID, in the same order and joined with \"&\": 1 = known somatic variant (e.g. COSMIC), 0 = not",
   "CIViC_Consequence","VEP Consequence value from the CIViC INFO tag — compare to the top-level Consequence",
@@ -1384,7 +1386,8 @@ svtype_colors <- c(
   DEL = "#D95F02",  # orange
   DUP = "#1B9E77",  # teal
   INS = "#E7298A",  # magenta
-  INV = "#66A61E"   # green
+  INV = "#66A61E",  # green
+  LOH = "#A6761D"   # brown (CNA_TYPE only: one row per LOH segment)
 )
 
 pass2_files <- list.files(pattern = "\\.filtered\\.pass2\\.tsv$", full.names = TRUE)
@@ -2121,15 +2124,124 @@ if (!is.null(jm_join)) {
            cluster_span = NA_integer_, cohort_recurrent = NA)
 }
 
-# Emit the cohort-level SV pass2 TSV (full schema, RE_gene retained,
-# Closest_left/Closest_right + new driver_tier / tier_score / ST17_hit /
-# Gene_name_display + CytoBand_display + has_mate columns included). The
-# SV_REPORT_INDEX module declares `optional: true` on tsv_sv so the write
-# being suppressed by the chunk-level guard is OK when pass2 is empty.
-# quote = "needed" (write_tsv's default is "none"): a field holding a quote, tab or
-# newline is written quoted with inner quotes doubled, as vembrane writes its tables,
-# so the value reads back exactly (ClinVar CLNDN carries "See_Cases").
-readr::write_tsv(pass2_clean, "cohort_sv_pass2.tsv", na = "NA", quote = "needed")
+# cohort_sv_pass2.tsv is written by chunk `sv-second-hit`, after the CNA
+# chunks: its second_hit column needs the CNA table.
+```
+
+```{r loh-helpers}
+# ── LOH collapse + two-hit flag helpers ─────────────────────────────────────
+# Functions only. cna-pass2-clean collapses each LOH segment to one row;
+# sv-second-hit and snv-clean add the `second_hit` column. Kept in one chunk so
+# tests/test_sv_report_loh.R can extract it and call the functions directly.
+
+# One-haplotype LOH: one of CN1 / CN2 is 0 and the other >= 1 (or Wakhan called
+# the segment CNLOH), and the segment is not a loss. A TCN <= 1 segment (1:0)
+# stays a loss (CNA_TYPE DEL, second_hit "LOSS"), so LOH here is copy-neutral or
+# copy-gain LOH (2:0, 3:0, ...), which Wakhan writes as one <DUP>,<DEL> record.
+cna_is_loh <- function(tcn, cn1, cn2, wakhan_type) {
+  tcn <- suppressWarnings(as.numeric(tcn))
+  a   <- suppressWarnings(as.numeric(cn1))
+  b   <- suppressWarnings(as.numeric(cn2))
+  one_zero <- !is.na(a) & !is.na(b) & ((a == 0 & b >= 1) | (b == 0 & a >= 1))
+  is_loss  <- !is.na(tcn) & tcn <= 1
+  !is_loss & (one_zero | wakhan_type %in% "CNLOH")
+}
+
+# BCFTOOLS_NORM_CNA splits a Wakhan CNLOH record (<DUP>,<DEL>) into a DUP half
+# and a DEL half with the same ID, and FILTER_CNA judges each half on its own
+# AnnotSV evidence, so one or both reach the report. Collapse the LOH rows to ONE
+# row per SAMPLE + ID with CNA_TYPE "LOH": the DEL half when present (LOH is
+# loss-like, so its AnnotSV loss annotations are the ones kept), else the half
+# that passed. ALT lists the halves' ALTs, DUP first as Wakhan writes them.
+# Other rows are returned unchanged.
+collapse_loh_cna <- function(df) {
+  need <- c("SAMPLE", "ID", "ALT", "TCN", "CN1", "CN2", "CNA_TYPE")
+  if (nrow(df) == 0 || !all(need %in% names(df))) return(df)
+  wt  <- if ("WAKHAN_TYPE" %in% names(df)) df$WAKHAN_TYPE else rep(NA_character_, nrow(df))
+  loh <- which(cna_is_loh(df$TCN, df$CN1, df$CN2, wt))
+  if (length(loh) == 0) return(df)
+  drop <- integer(0)
+  for (g in split(loh, paste(df$SAMPLE[loh], df$ID[loh], sep = "\r"))) {
+    keep_i <- g[df$CNA_TYPE[g] %in% "DEL"][1]
+    if (is.na(keep_i)) keep_i <- g[1]
+    alts <- unique(as.character(df$ALT[g]))
+    df$ALT[keep_i] <- paste(alts[order(alts != "<DUP>")], collapse = ",")
+    drop <- c(drop, setdiff(g, keep_i))
+  }
+  df$CNA_TYPE[loh] <- "LOH"
+  if (length(drop) > 0) df <- df[-drop, , drop = FALSE]
+  df
+}
+
+# Blank the name_/score_ST19_* cells whose suffix does not match the row's CN
+# type: gain-like rows (GAIN / DUP, and LOH with TCN >= 3, e.g. 4:0) keep
+# AMP + GAIN; loss-like rows (LOSS / DEL, and every LOH) keep DEL + LOSS.
+blank_unmatched_st19 <- function(df) {
+  is_loh       <- df$CNA_TYPE %in% "LOH"
+  tcn          <- if ("TCN" %in% names(df)) suppressWarnings(as.numeric(df$TCN)) else rep(NA_real_, nrow(df))
+  is_gain_like <- (is_loh & !is.na(tcn) & tcn >= 3) |
+                  (!is_loh & (df$WAKHAN_TYPE %in% "GAIN" | df$CNA_TYPE %in% "DUP"))
+  is_loss_like <- is_loh | df$WAKHAN_TYPE %in% "LOSS" | df$CNA_TYPE %in% "DEL"
+  df |>
+    mutate(across(
+      matches("^(name|score)_ST19_Alterations\\.CNV\\.Recurrent_(AMP|DEL|GAIN|LOSS)$"),
+      function(col_vals) {
+        suffix <- sub("^(name|score)_ST19_Alterations\\.CNV\\.Recurrent_", "",
+                      cur_column())
+        keep <- (is_gain_like & suffix %in% c("AMP", "GAIN")) |
+                (is_loss_like & suffix %in% c("DEL", "LOSS"))
+        ifelse(keep, as.character(col_vals), "")
+      }
+    ))
+}
+
+# LOH and loss segments of the report's CNA table (after FILTER_CNA and
+# collapse_loh_cna): CNA_TYPE "LOH" -> "LOH", TCN <= 1 -> "LOSS". label is
+# e.g. "LOH chr9:0-22504484 (TCN 2, 2:0)". No rows when the table is absent/empty.
+second_hit_segments <- function(cna) {
+  segs <- tibble::tibble(SAMPLE = character(0), chrom = character(0),
+                         start = numeric(0), end = numeric(0), label = character(0))
+  need <- c("SAMPLE", "CHROM", "POS", "END", "TCN", "CN1", "CN2", "CNA_TYPE")
+  if (is.null(cna) || nrow(cna) == 0 || !all(need %in% names(cna))) return(segs)
+  num  <- function(x) suppressWarnings(as.numeric(x))
+  cn   <- function(x) ifelse(is.na(num(x)), as.character(x), as.character(num(x)))
+  kind <- ifelse(cna$CNA_TYPE %in% "LOH", "LOH",
+                 ifelse(!is.na(num(cna$TCN)) & num(cna$TCN) <= 1, "LOSS", NA_character_))
+  segs <- tibble::tibble(
+    SAMPLE = as.character(cna$SAMPLE),
+    chrom  = normalize_chrom(cna$CHROM),
+    start  = num(cna$POS),
+    end    = num(cna$END),
+    label  = sprintf("%s %s:%s-%s (TCN %s, %s:%s)", kind, cna$CHROM, cna$POS, cna$END,
+                     cn(cna$TCN), cn(cna$CN1), cn(cna$CN2))
+  )
+  segs[!is.na(kind) & !is.na(segs$start) & !is.na(segs$end), , drop = FALSE]
+}
+
+# second_hit for SNV / SV rows: a candidate-gene row (non-empty Candidate_genes)
+# inside an LOH or loss segment of the SAME sample gets the segment label(s),
+# joined with "; " -- a possible second hit (biallelic); "" otherwise. Inside =
+# POS within [POS, END] of the segment; with use_end = TRUE (SV table) a non-BND
+# row's END also counts. A BND row is its own breakend: its mate has its own row.
+second_hit_flag <- function(df, segs, use_end = FALSE) {
+  out <- rep("", nrow(df))
+  if (nrow(df) == 0 || nrow(segs) == 0 ||
+      !all(c("SAMPLE", "CHROM", "POS", "Candidate_genes") %in% names(df))) return(out)
+  cand  <- !is.na(df$Candidate_genes) & nzchar(df$Candidate_genes)
+  pos   <- suppressWarnings(as.numeric(df$POS))
+  endp  <- if (use_end && all(c("END", "SVTYPE") %in% names(df))) {
+    ifelse(df$SVTYPE %in% "BND", NA_real_, suppressWarnings(as.numeric(df$END)))
+  } else rep(NA_real_, nrow(df))
+  chrom <- normalize_chrom(df$CHROM)
+  for (i in which(cand)) {
+    hit <- segs$SAMPLE == as.character(df$SAMPLE[i]) & segs$chrom == chrom[i] &
+           ((!is.na(pos[i])  & segs$start <= pos[i]  & pos[i]  <= segs$end) |
+            (!is.na(endp[i]) & segs$start <= endp[i] & endp[i] <= segs$end))
+    hit[is.na(hit)] <- FALSE
+    if (any(hit)) out[i] <- paste(unique(segs$label[hit]), collapse = "; ")
+  }
+  out
+}
 ```
 
 ```{r load-cna-pass2}
@@ -2221,6 +2333,10 @@ if ("WAKHAN_ID" %in% names(cna_pass2_clean)) {
     ))
 }
 
+# One row per LOH segment, CNA_TYPE "LOH" (collapse_loh_cna, chunk loh-helpers).
+# Before the ST19 matching and the tier below, so both see the collapsed row.
+cna_pass2_clean <- collapse_loh_cna(cna_pass2_clean)
+
 # Summarize P_gain_source / P_loss_source / P_ins_source 
 # DT shows the count and first-3 exemplars of each source
 p_source_cols <- intersect(
@@ -2234,20 +2350,9 @@ if (length(p_source_cols) > 0) {
                            USE.NAMES = FALSE)))
 }
 
-#  ST19 name/score cells match the CNA type suffix (AMP/DEL/GAIN/LOSS) 
-cna_pass2_clean <- cna_pass2_clean |>
-  mutate(across(
-    matches("^(name|score)_ST19_Alterations\\.CNV\\.Recurrent_(AMP|DEL|GAIN|LOSS)$"),
-    function(col_vals) {
-      suffix <- sub("^(name|score)_ST19_Alterations\\.CNV\\.Recurrent_", "",
-                    cur_column())
-      is_gain_like <- (WAKHAN_TYPE == "GAIN" | CNA_TYPE == "DUP")
-      is_loss_like <- (WAKHAN_TYPE == "LOSS" | CNA_TYPE == "DEL")
-      keep <- (is_gain_like & suffix %in% c("AMP", "GAIN")) |
-              (is_loss_like & suffix %in% c("DEL", "LOSS"))
-      ifelse(keep, as.character(col_vals), "")
-    }
-  ))
+#  ST19 name/score cells match the CNA type suffix (AMP/DEL/GAIN/LOSS); LOH is
+#  loss-like (blank_unmatched_st19, chunk loh-helpers)
+cna_pass2_clean <- blank_unmatched_st19(cna_pass2_clean)
 
 # CNA driver-priority tier 
 cna_tier_tbl <- assign_driver_tier_cna(
@@ -2369,6 +2474,28 @@ cna_pass2_clean <- merge_sample_metadata(cna_pass2_clean)
 readr::write_tsv(cna_pass2_clean, "cohort_cna_pass2.tsv", na = "NA", quote = "needed")   # see cohort_sv_pass2.tsv
 ```
 
+```{r sv-second-hit}
+# LOH / loss segments of the CNA table for the second_hit flag (chunk
+# loh-helpers); no segments when there is no CNA table, so second_hit is all "".
+# snv-clean reuses cna_segments.
+cna_segments <- second_hit_segments(if (exists("cna_pass2_clean")) cna_pass2_clean else NULL)
+
+if (nrow(pass2_long) > 0) {
+  pass2_clean$second_hit <- second_hit_flag(pass2_clean, cna_segments, use_end = TRUE)
+
+  # Emit the cohort-level SV pass2 TSV (full schema, RE_gene retained,
+  # Closest_left/Closest_right + new driver_tier / tier_score / ST17_hit /
+  # Gene_name_display + CytoBand_display + has_mate + second_hit columns
+  # included). Written here rather than in pass2-clean because second_hit needs
+  # the CNA table. The SV_REPORT_INDEX module declares `optional: true` on
+  # tsv_sv so no file is OK when pass2 is empty.
+  # quote = "needed" (write_tsv's default is "none"): a field holding a quote, tab or
+  # newline is written quoted with inner quotes doubled, as vembrane writes its tables,
+  # so the value reads back exactly (ClinVar CLNDN carries "See_Cases").
+  readr::write_tsv(pass2_clean, "cohort_sv_pass2.tsv", na = "NA", quote = "needed")
+}
+```
+
 ```{r load-snv}
 # FILTER_SNV TSVs are staged under snv/ by the module's stageAs directive.
 snv_files <- list.files(path = "snv", pattern = "\\.snv\\.filtered\\.tsv$",
@@ -2434,6 +2561,10 @@ snv_tier_tbl <- assign_driver_tier_snv(
   deepsomatic_vaf = if ("DEEPSOMATIC_VAF" %in% names(snv_long)) snv_long$DEEPSOMATIC_VAF else rep(NA_character_, nrow(snv_long))
 )
 snv_long <- bind_cols(snv_long, snv_tier_tbl)
+
+# second_hit: candidate-gene SNV inside an LOH / loss segment of the same sample
+# (second_hit_flag, chunk loh-helpers; cna_segments from sv-second-hit). Tier unchanged.
+snv_long$second_hit <- second_hit_flag(snv_long, cna_segments)
 
 snv_long <- merge_sample_metadata(snv_long)
 
@@ -3359,7 +3490,7 @@ display_cols <- c(
   "SAMPLE", "sample_id", "driver_tier", "cohort_recurrent", "n_any", "n_tiered",
   "SVTYPE", "DETAILED_TYPE", "ALT",
   "breakpoint", "CytoBand_display", "has_mate", "SVLEN", "CALLER",
-  "Gene_name_display", "Candidate_genes", "ST17_hit",
+  "Gene_name_display", "Candidate_genes", "second_hit", "ST17_hit",
   "AnnotSV_ranking_score", "ACMG_class",
   "VAF", "hVAF", "DR", "DV", "TUMOUR_READ_SUPPORT", "TUMOUR_AF",
   "ClinVar_SV_CLNSIG", "cluster_span", "cluster_id"
@@ -3870,7 +4001,8 @@ cna_pass2_display <- cna_pass2_clean |>
          across(any_of("ALT"), htmltools::htmlEscape)) |>
   dt_guard_cells()
 
-# Reuse the SVTYPE palette for CNA_TYPE (DUP / DEL share colors with SV side).
+# Reuse the SVTYPE palette for CNA_TYPE (DUP / DEL share colors with SV side;
+# LOH has its own entry).
 cna_type_col_js <- which(names(cna_pass2_display) == "CNA_TYPE") - 1L
 cna_tier_col_js <- which(names(cna_pass2_display) == "driver_tier") - 1L
 
@@ -3947,8 +4079,8 @@ if (nrow(snv_long) == 0) {
 #| column: screen-inset
 
 snv_display_cols <- c(
-  "SAMPLE", "sample_id", "driver_tier", "Candidate_genes",
-  "CHROM", "POS", "ID", "REF", "ALT", "CALLER",
+  "SAMPLE", "sample_id", "driver_tier", "Candidate_genes", "second_hit",
+  "CHROM", "POS", "ID", "REF", "ALT", "CALLER", "GERMLINE_RESCUE",
   "CLAIRSTO_VAF", "DEEPSOMATIC_VAF",
   "SYMBOL", "Consequence", "IMPACT",
   "HGVSc", "HGVSp", "SIFT", "PolyPhen",
@@ -4266,7 +4398,7 @@ sv_display_cols <- intersect(c(
   "SAMPLE", "sample_id", "driver_tier", "cohort_recurrent", "n_any", "n_tiered",
   "SVTYPE", "DETAILED_TYPE", "ALT",
   "breakpoint", "CytoBand_display", "has_mate", "SVLEN", "CALLER",
-  "Gene_name_display", "Candidate_genes", "ST17_hit",
+  "Gene_name_display", "Candidate_genes", "second_hit", "ST17_hit",
   "AnnotSV_ranking_score", "ACMG_class",
   "VAF", "hVAF", "DR", "DV", "TUMOUR_READ_SUPPORT", "TUMOUR_AF",
   "ClinVar_SV_CLNSIG", "cluster_span", "cluster_id"
@@ -4328,8 +4460,8 @@ cat(dict_download_button("data_dict_snv", "SNV"))
 # the download button above links to the complete VCF header set).
 # Kept in sync with the `snv-table` chunk's snv_display_cols vector.
 snv_dict_cols <- intersect(c(
-  "SAMPLE", "sample_id", "driver_tier", "Candidate_genes",
-  "CHROM", "POS", "ID", "REF", "ALT", "CALLER",
+  "SAMPLE", "sample_id", "driver_tier", "Candidate_genes", "second_hit",
+  "CHROM", "POS", "ID", "REF", "ALT", "CALLER", "GERMLINE_RESCUE",
   "CLAIRSTO_VAF", "DEEPSOMATIC_VAF",
   "SYMBOL", "Consequence", "IMPACT",
   "HGVSc", "HGVSp", "SIFT", "PolyPhen",

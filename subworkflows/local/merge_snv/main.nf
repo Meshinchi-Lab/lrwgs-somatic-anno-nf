@@ -5,6 +5,25 @@
 // VAF and DP as INFO tags (CLAIRSTO_VAF, CLAIRSTO_DP, DEEPSOMATIC_VAF,
 // DEEPSOMATIC_DP) plus an INFO/CALLER provenance tag. Warning-only QC step
 // compares the final consensus VCF to the isec ground truth.
+//
+// Two optional add-ons append single-caller records to the consensus (both need
+// params.rescue_snv and its BUILD_RESCUE_BED step in PREPARE_REFERENCES):
+//   rescue_snv           PASS calls of ONE caller inside candidate-gene regions
+//                        (gene body + promoter pad); INFO/RESCUED=<gene>.
+//   snv_germline_rescue  germline-labelled calls -- DeepSomatic FILTER=GERMLINE,
+//                        ClairS-TO FILTER=NonSomatic (exact FILTER, not combined
+//                        with e.g. LowQual) -- inside candidate-gene coding exons
+//                        +/- 2 bp. Tumour-only callers give LOH-driven somatic
+//                        variants these labels (COLO829 CDKN2A A68Gfs*51: VAF 1.0
+//                        on 9p LOH, DeepSomatic GERMLINE, no ClairS-TO call).
+//                        Positions already in the consensus or the PASS rescue
+//                        are dropped; one record per allele, DeepSomatic first
+//                        (a ClairS-TO record only for an allele DeepSomatic has no
+//                        germline record of). FILTER is set to PASS and the label
+//                        kept in INFO/GERMLINE_RESCUE (DEEPSOMATIC:GERMLINE,
+//                        CLAIRSTO:NonSomatic). The candidates are mostly real
+//                        germline variants; FILTER_SNV applies a stricter clause
+//                        to records carrying the tag.
 
 include { BCFTOOLS_NORM         as BCFTOOLS_NORM_CLAIRSTO     } from '../../../modules/nf-core/bcftools/norm/main'
 include { BCFTOOLS_NORM         as BCFTOOLS_NORM_DEEPSOMATIC  } from '../../../modules/nf-core/bcftools/norm/main'
@@ -40,11 +59,29 @@ include { BCFTOOLS_REHEADER as RESCUE_REHEADER_CLAIRSTO    } from '../../../modu
 include { BCFTOOLS_REHEADER as RESCUE_REHEADER_DEEPSOMATIC } from '../../../modules/nf-core/bcftools/reheader/main'
 include { BCFTOOLS_CONCAT as MERGE_SNV_CONCAT_RESCUE } from '../../../modules/nf-core/bcftools/concat/main'
 
+include { BCFTOOLS_VIEW  as GERMLINE_VIEW_CLAIRSTO    } from '../../../modules/nf-core/bcftools/view/main'
+include { BCFTOOLS_VIEW  as GERMLINE_VIEW_DEEPSOMATIC } from '../../../modules/nf-core/bcftools/view/main'
+include { BCFTOOLS_ISEC  as GERMLINE_ISEC_CLAIRSTO    } from '../../../modules/local/bcftools/isec/main'
+include { BCFTOOLS_RENAME_CALLER_FIELDS as GERMLINE_RENAME_CLAIRSTO    } from '../../../modules/local/bcftools/rename_caller_fields/main'
+include { BCFTOOLS_RENAME_CALLER_FIELDS as GERMLINE_RENAME_DEEPSOMATIC } from '../../../modules/local/bcftools/rename_caller_fields/main'
+include { BCFTOOLS_VIEW_TO_INFO as GERMLINE_INFO_CLAIRSTO    } from '../../../modules/local/bcftools/view_to_info/main'
+include { BCFTOOLS_VIEW_TO_INFO as GERMLINE_INFO_DEEPSOMATIC } from '../../../modules/local/bcftools/view_to_info/main'
+include { BCFTOOLS_ADD_CALLER_TAG as GERMLINE_TAG_CLAIRSTO    } from '../../../modules/local/bcftools/add_caller_tag/main'
+include { BCFTOOLS_ADD_CALLER_TAG as GERMLINE_TAG_DEEPSOMATIC } from '../../../modules/local/bcftools/add_caller_tag/main'
+include { BCFTOOLS_GERMLINE_RESCUE_TAG as GERMLINE_LABEL_CLAIRSTO    } from '../../../modules/local/bcftools/germline_rescue_tag/main'
+include { BCFTOOLS_GERMLINE_RESCUE_TAG as GERMLINE_LABEL_DEEPSOMATIC } from '../../../modules/local/bcftools/germline_rescue_tag/main'
+include { BCFTOOLS_REHEADER as GERMLINE_REHEADER_CLAIRSTO    } from '../../../modules/nf-core/bcftools/reheader/main'
+include { BCFTOOLS_REHEADER as GERMLINE_REHEADER_DEEPSOMATIC } from '../../../modules/nf-core/bcftools/reheader/main'
+include { BCFTOOLS_SUBTRACT_VCF as GERMLINE_SUBTRACT_CLAIRSTO    } from '../../../modules/local/bcftools/subtract_vcf/main'
+include { BCFTOOLS_SUBTRACT_VCF as GERMLINE_SUBTRACT_DEEPSOMATIC } from '../../../modules/local/bcftools/subtract_vcf/main'
+include { BCFTOOLS_CONCAT as MERGE_SNV_CONCAT_GERMLINE } from '../../../modules/nf-core/bcftools/concat/main'
+
 workflow MERGE_SNV {
     take:
     snv_ch       // channel: [ val(meta), path(clairsto_vcf), path(deepsomatic_vcf) ]
     fasta_ch     // value:   [ [id], path(fasta), path(fai) ]   — same shape as fasta_fai
     rescue_bed     // value: [ meta, bed ] or [ [:], [] ] from PREPARE_REFERENCES
+    coding_bed     // value: [ meta, bed ] or [ [:], [] ] from PREPARE_REFERENCES (coding exons +/- 2 bp)
 
     main:
 
@@ -259,6 +296,101 @@ workflow MERGE_SNV {
         MERGE_SNV_CONCAT_RESCUE( concat_in )
         ch_merged_consensus = MERGE_SNV_CONCAT_RESCUE.out.vcf
             .join( MERGE_SNV_CONCAT_RESCUE.out.tbi, by: 0 )
+    }
+
+    // ── Germline-labelled rescue (candidate-gene coding exons) ──────────
+    // See the header. Runs after the PASS rescue because it reuses that
+    // branch's output: the coding-exon BED comes from the same BUILD_RESCUE_BED
+    // task, and ch_merged_consensus is by now the consensus + PASS rescue VCF,
+    // already reheadered to meta.id, which is what the candidates are
+    // subtracted from and concatenated onto.
+    if ( params.rescue_snv?.toString()?.toBoolean() && params.snv_germline_rescue?.toString()?.toBoolean() ) {
+
+        // A value channel (BUILD_RESCUE_BED has only value inputs), so it is
+        // reused by every per-sample task as is; `.first()` would only warn.
+        def coding_bed_path = coding_bed.map { _m, bed -> bed }
+
+        // Germline-labelled records of each caller inside the coding exons,
+        // taken from the normalized (not PASS-filtered) VCFs; the exact FILTER
+        // value is selected in ext.args (conf/modules.config).
+        GERMLINE_VIEW_CLAIRSTO(    clairsto_view_ch,    coding_bed_path, [], [] )
+        GERMLINE_VIEW_DEEPSOMATIC( deepsomatic_view_ch, coding_bed_path, [], [] )
+
+        // One record per allele, DeepSomatic first: keep a ClairS-TO record only
+        // when DeepSomatic has no germline record of the same allele
+        // (isec -n~10 -c none: in the first file, not the second, exact REF+ALT).
+        germline_isec_in = GERMLINE_VIEW_CLAIRSTO.out.vcf
+            .join( GERMLINE_VIEW_CLAIRSTO.out.tbi,    by: 0 )
+            .join( GERMLINE_VIEW_DEEPSOMATIC.out.vcf, by: 0 )
+            .join( GERMLINE_VIEW_DEEPSOMATIC.out.tbi, by: 0 )
+            .map { meta, c_vcf, c_tbi, d_vcf, d_tbi ->
+                [ meta, [ c_vcf, d_vcf ], [ c_tbi, d_tbi ] ]
+            }
+        GERMLINE_ISEC_CLAIRSTO( germline_isec_in )
+
+        // Same caller-field rename / VAF+DP-to-INFO / CALLER tag as the PASS rescue.
+        GERMLINE_RENAME_CLAIRSTO( GERMLINE_ISEC_CLAIRSTO.out.a, 'CLAIRSTO', 'AF' )
+        GERMLINE_RENAME_DEEPSOMATIC(
+            GERMLINE_VIEW_DEEPSOMATIC.out.vcf.join( GERMLINE_VIEW_DEEPSOMATIC.out.tbi, by: 0 ),
+            'DEEPSOMATIC', 'VAF'
+        )
+        GERMLINE_INFO_CLAIRSTO(    GERMLINE_RENAME_CLAIRSTO.out.vcf,    ['CLAIRSTO_VAF',    'CLAIRSTO_DP']    )
+        GERMLINE_INFO_DEEPSOMATIC( GERMLINE_RENAME_DEEPSOMATIC.out.vcf, ['DEEPSOMATIC_VAF', 'DEEPSOMATIC_DP'] )
+        GERMLINE_TAG_CLAIRSTO(    GERMLINE_INFO_CLAIRSTO.out.vcf,    'CLAIRSTO',    [] )
+        GERMLINE_TAG_DEEPSOMATIC( GERMLINE_INFO_DEEPSOMATIC.out.vcf, 'DEEPSOMATIC', [] )
+
+        // FILTER -> PASS; the replaced label goes to INFO/GERMLINE_RESCUE.
+        GERMLINE_LABEL_CLAIRSTO(    GERMLINE_TAG_CLAIRSTO.out.vcf,    'CLAIRSTO:NonSomatic'  )
+        GERMLINE_LABEL_DEEPSOMATIC( GERMLINE_TAG_DEEPSOMATIC.out.vcf, 'DEEPSOMATIC:GERMLINE' )
+
+        // Sample name -> meta.id before the concat (see RESCUE_REHEADER_* above).
+        GERMLINE_REHEADER_CLAIRSTO(
+            GERMLINE_LABEL_CLAIRSTO.out.vcf
+                .map { meta, vcf, _tbi ->
+                    def sf = File.createTempFile("${meta.id}.clairsto.germline.samples", ".txt", new File("${workflow.workDir}"))
+                    sf.deleteOnExit()
+                    sf.text = "${meta.id}\n"
+                    [ meta, vcf, [], file(sf) ]
+                },
+            channel.value( [ [:], [] ] )
+        )
+        GERMLINE_REHEADER_DEEPSOMATIC(
+            GERMLINE_LABEL_DEEPSOMATIC.out.vcf
+                .map { meta, vcf, _tbi ->
+                    def sf = File.createTempFile("${meta.id}.deepsomatic.germline.samples", ".txt", new File("${workflow.workDir}"))
+                    sf.deleteOnExit()
+                    sf.text = "${meta.id}\n"
+                    [ meta, vcf, [], file(sf) ]
+                },
+            channel.value( [ [:], [] ] )
+        )
+
+        // Drop positions already in the consensus or the PASS rescue -- same
+        // position-level subtraction, and for the same reason, as RESCUE_SUBTRACT_*.
+        GERMLINE_SUBTRACT_CLAIRSTO(
+            GERMLINE_REHEADER_CLAIRSTO.out.vcf
+                .join( GERMLINE_REHEADER_CLAIRSTO.out.index, by: 0 )
+                .join( ch_merged_consensus, by: 0 )
+                .map { meta, g_vcf, g_tbi, c_vcf, c_tbi -> [ meta, g_vcf, g_tbi, c_vcf, c_tbi ] }
+        )
+        GERMLINE_SUBTRACT_DEEPSOMATIC(
+            GERMLINE_REHEADER_DEEPSOMATIC.out.vcf
+                .join( GERMLINE_REHEADER_DEEPSOMATIC.out.index, by: 0 )
+                .join( ch_merged_consensus, by: 0 )
+                .map { meta, g_vcf, g_tbi, c_vcf, c_tbi -> [ meta, g_vcf, g_tbi, c_vcf, c_tbi ] }
+        )
+
+        germline_concat_in = ch_merged_consensus
+            .join( GERMLINE_SUBTRACT_CLAIRSTO.out.vcf,    by: 0 )
+            .join( GERMLINE_SUBTRACT_CLAIRSTO.out.tbi,    by: 0 )
+            .join( GERMLINE_SUBTRACT_DEEPSOMATIC.out.vcf, by: 0 )
+            .join( GERMLINE_SUBTRACT_DEEPSOMATIC.out.tbi, by: 0 )
+            .map { meta, c_vcf, c_tbi, g1_vcf, g1_tbi, g2_vcf, g2_tbi ->
+                [ meta, [ c_vcf, g1_vcf, g2_vcf ], [ c_tbi, g1_tbi, g2_tbi ] ]
+            }
+        MERGE_SNV_CONCAT_GERMLINE( germline_concat_in )
+        ch_merged_consensus = MERGE_SNV_CONCAT_GERMLINE.out.vcf
+            .join( MERGE_SNV_CONCAT_GERMLINE.out.tbi, by: 0 )
     }
 
     // ── Final sort (defensive; annotate usually preserves order) ────────

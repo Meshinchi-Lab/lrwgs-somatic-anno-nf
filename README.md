@@ -117,10 +117,12 @@ Two-pass vembrane filter on the AnnotSV-annotated Wakhan VCF.
 |--------|-------|-----------|
 | A. ACMG bucket | `ACMG_class` | ∈ {3, 4, 5, NA} — includes uncertain |
 | B. Evidence OR-gate | ST19 BED, `P_gain_source`, `P_loss_source`, `RE_gene` | at least one non-empty |
-| C. TCN + confidence | `FORMAT/TCN`, `FORMAT/CNQ1`, `FORMAT/CNQ2` | TCN ≤ 1 (loss) or ≥ 3 (gain); max(CNQ1, CNQ2) ≥ 0.7 |
+| C. TCN + confidence | `FORMAT/TCN`, `FORMAT/CN1`, `FORMAT/CN2`, `FORMAT/CNQ1`, `FORMAT/CNQ2` | TCN ≤ 1 (loss), TCN ≥ 3 (gain), or LOH at any TCN (one haplotype CN 0, the other ≥ 1, e.g. copy-neutral 2:0); max(CNQ1, CNQ2) ≥ 0.7 |
 | D. Haplotype imbalance | `FORMAT/CN1`, `FORMAT/CN2` | CN1 ≠ CN2 OR (CN1 == 0 AND CN2 == 0) — rescues unhaplotypable regions. ST19 hit bypasses the imbalance requirement (biallelic-null CDKN2A/B homdels present as CN1==CN2==0). |
 
 Output: bgzipped, tabix-indexed filtered VCF (`*.cna.filtered.pass2.vcf.gz`) plus a vembrane-derived TSV table including the BPS (severus IDs) column for SV↔CNA cross-reference.
+
+The report shows each LOH segment as one row (`CNA_TYPE` LOH, matched to ST19 loss entries, and to gain entries too when TCN ≥ 3), and flags candidate-gene SNV and SV rows that lie in an LOH or loss segment of the same sample (`second_hit`, a possible biallelic hit).
 
 ### MERGE_SNV
 
@@ -135,6 +137,8 @@ Ensembles two long-read somatic small-variant callers:
 7. `BCFTOOLS_ADD_CALLER_TAG` — set `INFO/CALLER=CLAIRSTO,DEEPSOMATIC` for provenance
 8. `BCFTOOLS_SORT` + `BCFTOOLS_REHEADER` — final sort; sample column renamed to `meta.id` so cohort-level joins group by sample correctly
 9. `QC_MERGE_SNV` — warning-only data quality check comparing the final consensus VCF against the bcftools isec ground truth 
+
+Rescues (`--rescue_snv`, default true): a single-caller PASS call inside a candidate-gene region is added (`INFO/RESCUED`). With `--snv_germline_rescue` (default true), DeepSomatic `GERMLINE` and ClairS-TO `NonSomatic` calls in candidate-gene coding exons (±2 bp) are added as well, FILTER set to PASS and the caller's label kept in `INFO/GERMLINE_RESCUE`: tumour-only callers label LOH-driven somatic variants germline (e.g. a homozygous CDKN2A frameshift on 9p LOH). FILTER_SNV decides which of them stay.
 
 Output: `*.consensus.snv.vcf.gz` + tabix — the input to ANNOTATIONS_SNV.
 
@@ -157,11 +161,13 @@ Single-pass vembrane filter over the fully-annotated SNV VCF.
 | Clause | Criterion |
 |--------|-----------|
 | A. ClinVar pathogenic-leaning | `CLNSIG` matches "Pathogenic" / "Likely_pathogenic" / "Pathogenic_low_penetrance" |
-| B. SCI Tier I / II somatic clinical impact | 2024 ClinVar `SCI` field not empty |
+| B. SCI Tier I / II somatic clinical impact | 2024 ClinVar `SCI` is `Tier_I_-_Strong` or `Tier_II_-_Potential` (Tier III / IV do not count) |
 | C. ClinVar oncogenic | `ONC` contains "Oncogenic" or "Likely_oncogenic" |
 | D. Novel-variant path | HIGH/MODERATE IMPACT + `CLAIRSTO_VAF` **or** `DEEPSOMATIC_VAF` ≥ `params.snv_min_vaf` (default 0.05) + not benign + SIFT `deleterious` + PolyPhen `damaging` + on `--candidateGenesFile` panel |
 
 `ANN.gnomADg_AF < params.snv_gnomad_af_max` (default 0.01) applied to every clause — a common ClinVar-Pathogenic variant that is frequent in gnomAD is dropped as a soft PoN.
+
+Germline-labelled rescues (`INFO/GERMLINE_RESCUE`, from MERGE_SNV) pass only on B, C, or a loss-of-function consequence (frameshift, stop gained, splice acceptor/donor, start lost) with gnomAD exome and genome AF < `params.snv_germline_rescue_max_af` (default 0.001) and ClinVar not benign; the report shows the caller's label in the `GERMLINE_RESCUE` column.
 
 Output: bgzipped, tabix-indexed filtered VCF (`*.snv.filtered.vcf.gz`) plus a vembrane-derived TSV table with per-caller VAFs, ClinVar / CIViC fields, and VEP consequence + IMPACT + gnomAD AF.
 

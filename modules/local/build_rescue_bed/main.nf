@@ -1,7 +1,11 @@
 // Build rescue intervals from a list of gene symbols.
 //
-// Source is the AnnotSV RefSeq gene BED already staged by PREPARE_REFERENCES:
-//   col1 chrom (NCBI-style, unprefixed), col2 start, col3 end, col4 strand, col5 symbol
+// Source is the AnnotSV RefSeq gene BED already staged by PREPARE_REFERENCES, one
+// line per transcript (AnnotSV builds it from UCSC ncbiRefSeq.txt.gz, keeping
+// contigs 1-22, X, Y, M only, then deletes the .txt.gz):
+//   col1 chrom (NCBI-style, unprefixed), col2 start, col3 end, col4 strand, col5 symbol,
+//   col6 transcript, col7 cdsStart, col8 cdsEnd, col9 exonStarts, col10 exonEnds
+//   (0-based; the exon lists are comma-terminated)
 //
 // Three transforms, all required:
 //   1. filter to the requested symbols
@@ -10,6 +14,12 @@
 //      5:1295068, while the C228T promoter hotspot is at chr5:1295113, 45 bp
 //      past the higher coordinate. A non-strand-aware pad extends the wrong end.
 //   3. chr-prefix, sort, merge overlaps -- the BED ships '5', the callset uses 'chr5'
+//
+// Second output, coding_bed: the coding part of every exon of every transcript of
+// the same genes (exon intersected with [cdsStart, cdsEnd); non-coding transcripts
+// have cdsStart == cdsEnd and give none), widened by 2 bp each side for the splice
+// donor/acceptor sites, then chr-prefixed, sorted and merged the same way. Used by
+// the germline-labelled SNV rescue in MERGE_SNV.
 process BUILD_RESCUE_BED {
     tag "${genes.simpleName}"
     label 'process_single'
@@ -27,6 +37,7 @@ process BUILD_RESCUE_BED {
 
     output:
     tuple val(meta), path("${prefix}.bed"), emit: bed
+    tuple val(meta), path("${prefix}.coding_exons.bed"), emit: coding_bed
     path "${prefix}.dropped.txt",           emit: dropped
     tuple val("${task.process}"), val('bedtools'),
           eval("bedtools --version | sed 's/bedtools //'"),
@@ -65,13 +76,28 @@ process BUILD_RESCUE_BED {
       | sort -k1,1 -k2,2n \\
       | bedtools merge -i - -c 4 -o distinct > ${prefix}.bed
 
+    # Coding exons +/- 2 bp (splice donor/acceptor) of every transcript of the listed genes.
+    awk -F'\\t' -v splice=2 'NR==FNR{g[\$1];next}
+        (\$5 in g) && \$7+0 < \$8+0 {
+            n=split(\$9,xs,","); split(\$10,xe,",");
+            for (i=1; i<=n; i++) {
+                if (xs[i]=="") continue;
+                s=(xs[i]+0 > \$7+0 ? xs[i]+0 : \$7+0); e=(xe[i]+0 < \$8+0 ? xe[i]+0 : \$8+0);
+                if (s < e) print "chr"\$1"\\t"(s>splice ? s-splice : 0)"\\t"(e+splice)"\\t"\$5
+            }
+        }' ${genes} "\$GENE_BED" \\
+      | sort -k1,1 -k2,2n \\
+      | bedtools merge -i - -c 4 -o distinct > ${prefix}.coding_exons.bed
+
     echo "INFO: \$(wc -l < ${prefix}.bed) merged intervals from \$(wc -l < ${genes}) list entries; \$(wc -l < ${prefix}.dropped.txt) entries matched no gene" >&2
+    echo "INFO: \$(wc -l < ${prefix}.coding_exons.bed) merged coding-exon intervals" >&2
     """
 
     stub:
     prefix = task.ext.prefix ?: 'rescue_regions'
     """
     printf 'chr7\\t140750000\\t140760000\\tBRAF\\nchr5\\t1250000\\t1300000\\tTERT\\n' > ${prefix}.bed
+    printf 'chr7\\t140753273\\t140753395\\tBRAF\\n' > ${prefix}.coding_exons.bed
     touch ${prefix}.dropped.txt
     """
 }

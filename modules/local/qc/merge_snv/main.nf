@@ -47,10 +47,19 @@ process QC_MERGE_SNV {
     # string as a value SET, so that expression matches any record containing
     # either value -- i.e. everything -- and silently filters nothing.
     bcftools view -i 'INFO/RESCUED="."' ${consensus_vcf} -Oz -o cons_only.vcf.gz
+    # Germline-labelled rescue records carry INFO/GERMLINE_RESCUE instead of
+    # RESCUED; the tag is declared only when that MERGE_SNV step ran.
+    n_germline=0
+    bcftools view -h ${consensus_vcf} > consensus.hdr
+    if grep -q '^##INFO=<ID=GERMLINE_RESCUE,' consensus.hdr; then
+        n_germline=\$(bcftools view -H -i 'INFO/GERMLINE_RESCUE!="."' ${consensus_vcf} | wc -l | tr -d ' ')
+        bcftools view -i 'INFO/GERMLINE_RESCUE="."' cons_only.vcf.gz -Oz -o cons_only.tmp.vcf.gz
+        mv cons_only.tmp.vcf.gz cons_only.vcf.gz
+    fi
     n_rescued=\$(bcftools view -H ${consensus_vcf} | wc -l | tr -d ' ')
     n_isec=\$(bcftools view -H ${isec_0000}  | wc -l | tr -d ' ')
     n_cons=\$(bcftools view -H cons_only.vcf.gz | wc -l | tr -d ' ')
-    echo "Rescued (single-caller) records: \$(( n_rescued - n_cons ))" >> \$LOG
+    echo "Rescued (single-caller) records: \$(( n_rescued - n_cons )) (germline-labelled: \$n_germline)" >> \$LOG
     echo "Record count: isec=\$n_isec consensus=\$n_cons" >> \$LOG
     if [ "\$n_isec" != "\$n_cons" ]; then
         echo "WARN: record count mismatch (isec=\$n_isec consensus=\$n_cons)" >> \$LOG

@@ -4,7 +4,9 @@
 // Two sequential passes.
 //   Pass 1: drop ACMG benign (∉ {1, 2}). NA/absent retained via "0" default.
 //   Pass 2: (uncertain/pathogenic ACMG) AND
-//           (any ST19 BED overlap OR P_gain_source OR P_loss_source).
+//           (any ST19 BED overlap OR P_gain_source OR P_loss_source OR RE_gene) AND
+//           (TCN <= 1 OR TCN >= 3 OR one-haplotype LOH, with CNQ >= 0.7) AND
+//           (haplotype imbalance OR ST19 hit). Clauses A-D are detailed below.
 //
 
 include { VEMBRANE_FILTER as VEMBRANE_FILTER_PASS1 } from '../../../modules/nf-core/vembrane/filter/main'
@@ -47,12 +49,17 @@ workflow FILTER_CNA {
     //        - TCN <= 1 (loss) OR TCN >= 3 (gain) — at least 1-copy deviation
     //          from diploid. Drops diploid (TCN==2) and near-diploid segments
     //          that AnnotSV may have annotated through a recurrent region.
+    //        - OR LOH: exactly one haplotype CN is 0 and the other is >= 1
+    //          (CN1 == 0 and CN2 >= 1, or CN2 == 0 and CN1 >= 1). Keeps copy-
+    //          neutral LOH at TCN 2 (2:0), e.g. 9p/CDKN2A in a near-triploid
+    //          tumour, which the TCN test alone drops.
     //        - max(CNQ1, CNQ2) >= 0.7 — at least one haplotype is confidently
     //          called. Filters out low-confidence segments where Wakhan's
     //          per-haplotype CN calls are uncertain.
     //      None-safe guards: ("TCN" in FORMAT and FORMAT["TCN"][SAMPLE] is not None)
-    //      before the comparison; CNQ defaults to 0 when missing/None so
-    //      max(...) >= 0.7 naturally fails.
+    //      before the comparison, and the same for CN1 / CN2 in the LOH test (a
+    //      missing haplotype CN is never LOH); CNQ defaults to 0 when missing/None
+    //      so max(...) >= 0.7 naturally fails.
     //   D. Haplotype imbalance filter (Wakhan CN1 / CN2 FORMAT fields):
     //        - CN1 != CN2 (allelic imbalance — the hallmark of tumor CNAs
     //          that need per-haplotype calling; drops symmetric states like
@@ -88,7 +95,7 @@ workflow FILTER_CNA {
         'str(INFO.get("name_ST19_Alterations.CNV.Recurrent_LOSS") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA")'
     ].join(' or ')
 
-    def pass2_expr = """'(str(INFO.get("ACMG_class") or "").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] in ("3", "4", "5", "NA", "")) and ((""" + st19_hit + """) or str(INFO.get("P_gain_source") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA") or str(INFO.get("P_loss_source") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA") or str(INFO.get("RE_gene") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA")) and ("TCN" in FORMAT and FORMAT["TCN"][SAMPLES[0]] is not None and (FORMAT["TCN"][SAMPLES[0]] <= 1 or FORMAT["TCN"][SAMPLES[0]] >= 3)) and (max((FORMAT["CNQ1"][SAMPLES[0]] if ("CNQ1" in FORMAT and FORMAT["CNQ1"][SAMPLES[0]] is not None) else 0), (FORMAT["CNQ2"][SAMPLES[0]] if ("CNQ2" in FORMAT and FORMAT["CNQ2"][SAMPLES[0]] is not None) else 0)) >= 0.7) and (((""" + st19_hit + """)) or (((FORMAT["CN1"][SAMPLES[0]] if ("CN1" in FORMAT and FORMAT["CN1"][SAMPLES[0]] is not None) else 0) != (FORMAT["CN2"][SAMPLES[0]] if ("CN2" in FORMAT and FORMAT["CN2"][SAMPLES[0]] is not None) else 0)) or ((FORMAT["CN1"][SAMPLES[0]] if ("CN1" in FORMAT and FORMAT["CN1"][SAMPLES[0]] is not None) else 0) == 0 and (FORMAT["CN2"][SAMPLES[0]] if ("CN2" in FORMAT and FORMAT["CN2"][SAMPLES[0]] is not None) else 0) == 0)))'"""
+    def pass2_expr = """'(str(INFO.get("ACMG_class") or "").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] in ("3", "4", "5", "NA", "")) and ((""" + st19_hit + """) or str(INFO.get("P_gain_source") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA") or str(INFO.get("P_loss_source") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA") or str(INFO.get("RE_gene") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA")) and (("TCN" in FORMAT and FORMAT["TCN"][SAMPLES[0]] is not None and (FORMAT["TCN"][SAMPLES[0]] <= 1 or FORMAT["TCN"][SAMPLES[0]] >= 3)) or ("CN1" in FORMAT and "CN2" in FORMAT and FORMAT["CN1"][SAMPLES[0]] is not None and FORMAT["CN2"][SAMPLES[0]] is not None and ((FORMAT["CN1"][SAMPLES[0]] == 0 and FORMAT["CN2"][SAMPLES[0]] >= 1) or (FORMAT["CN2"][SAMPLES[0]] == 0 and FORMAT["CN1"][SAMPLES[0]] >= 1)))) and (max((FORMAT["CNQ1"][SAMPLES[0]] if ("CNQ1" in FORMAT and FORMAT["CNQ1"][SAMPLES[0]] is not None) else 0), (FORMAT["CNQ2"][SAMPLES[0]] if ("CNQ2" in FORMAT and FORMAT["CNQ2"][SAMPLES[0]] is not None) else 0)) >= 0.7) and (((""" + st19_hit + """)) or (((FORMAT["CN1"][SAMPLES[0]] if ("CN1" in FORMAT and FORMAT["CN1"][SAMPLES[0]] is not None) else 0) != (FORMAT["CN2"][SAMPLES[0]] if ("CN2" in FORMAT and FORMAT["CN2"][SAMPLES[0]] is not None) else 0)) or ((FORMAT["CN1"][SAMPLES[0]] if ("CN1" in FORMAT and FORMAT["CN1"][SAMPLES[0]] is not None) else 0) == 0 and (FORMAT["CN2"][SAMPLES[0]] if ("CN2" in FORMAT and FORMAT["CN2"][SAMPLES[0]] is not None) else 0) == 0)))'"""
 
     // Output column list for VEMBRANE_TABLE_PASS1 and VEMBRANE_TABLE_PASS2.
     // Column order MUST stay 1:1 with the --header strings in conf/modules.config. vembrane positionally maps the i-th expression to the i-th header name.

@@ -268,7 +268,7 @@ workflow NANOPORE_VARIANT_CALLING_ANNO {
                 def m = meta.findAll { it.key != 'variant_type' }
                 [ m, files[0], files[1] ]
             }
-        MERGE_SNV( snv_input_ch, fasta_fai, PREPARE_REFERENCES.out.rescue_bed )
+        MERGE_SNV( snv_input_ch, fasta_fai, PREPARE_REFERENCES.out.rescue_bed, PREPARE_REFERENCES.out.coding_bed )
 
 
         //

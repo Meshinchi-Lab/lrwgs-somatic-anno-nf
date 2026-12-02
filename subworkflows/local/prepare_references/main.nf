@@ -217,7 +217,10 @@ workflow PREPARE_REFERENCES {
     }
 
     // ── SNV rescue regions ──────────────────────────────────────────────
+    // rescue_bed: gene bodies + promoter pad (single-caller PASS rescue);
+    // coding_bed: coding exons +/- 2 bp (germline-labelled rescue, snv_germline_rescue).
     def ch_rescue_bed = Channel.value( [ [:], [] ] )
+    def ch_coding_bed = channel.value( [ [:], [] ] )
     if ( params.rescue_snv?.toString()?.toBoolean() ) {
         def rescue_genes = params.rescue_genes_file
             ? file(params.rescue_genes_file, checkIfExists: true)
@@ -225,6 +228,7 @@ workflow PREPARE_REFERENCES {
         if ( rescue_genes ) {
             BUILD_RESCUE_BED( ch_annotsv_ann, rescue_genes, params.genome, params.rescue_promoter_pad )
             ch_rescue_bed = BUILD_RESCUE_BED.out.bed
+            ch_coding_bed = BUILD_RESCUE_BED.out.coding_bed
         } else {
             log.warn "[PREPARE_REFERENCES] rescue_snv is true but no gene list is set; rescue disabled."
         }
@@ -241,4 +245,5 @@ workflow PREPARE_REFERENCES {
     civic_vcf            = ch_civic_vcf              // [ meta, vcf ] — GRCh38, lifted
     civic_tbi            = ch_civic_tbi              // [ meta, tbi ]
     rescue_bed           = ch_rescue_bed              // [ meta, bed ] or [ [:], [] ]
+    coding_bed           = ch_coding_bed              // [ meta, bed ] or [ [:], [] ]
 }

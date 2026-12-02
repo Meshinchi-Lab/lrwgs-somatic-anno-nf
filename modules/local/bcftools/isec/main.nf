@@ -10,10 +10,11 @@
 //     vcfs = [first_input.vcf.gz, second_input.vcf.gz]
 //     tbis = [first_input.vcf.gz.tbi, second_input.vcf.gz.tbi]
 //
-// Outputs:
-//   tuple val(meta), path("isec/0000.vcf.gz"), path("isec/0000.vcf.gz.tbi"), emit: a
+// Outputs (in a per-sample directory, `${prefix}` = task.ext.prefix or "<meta.id>.isec", so
+// two samples never publish to the same path):
+//   tuple val(meta), path("${prefix}/0000.vcf.gz"), path("${prefix}/0000.vcf.gz.tbi"), emit: a
 //     — records from FIRST input shared by both, exact REF+ALT match
-//   tuple val(meta), path("isec/0001.vcf.gz"), path("isec/0001.vcf.gz.tbi"), emit: b
+//   tuple val(meta), path("${prefix}/0001.vcf.gz"), path("${prefix}/0001.vcf.gz.tbi"), emit: b
 //     — records from SECOND input shared by both, exact REF+ALT match
 //
 // Command flags (set via task.ext.args in modules.config):
@@ -35,10 +36,10 @@ process BCFTOOLS_ISEC {
     tuple val(meta), path(vcfs), path(tbis)
 
     output:
-    tuple val(meta), path("isec/0000.vcf.gz"), path("isec/0000.vcf.gz.tbi"), emit: a
-    tuple val(meta), path("isec/0001.vcf.gz"), path("isec/0001.vcf.gz.tbi"), emit: b
-    tuple val(meta), path("isec/sites.txt"),  emit: sites,   optional: true
-    tuple val(meta), path("isec/README.txt"), emit: readme,  optional: true
+    tuple val(meta), path("${prefix}/0000.vcf.gz"), path("${prefix}/0000.vcf.gz.tbi"), emit: a
+    tuple val(meta), path("${prefix}/0001.vcf.gz"), path("${prefix}/0001.vcf.gz.tbi"), emit: b
+    tuple val(meta), path("${prefix}/sites.txt"),  emit: sites,   optional: true
+    tuple val(meta), path("${prefix}/README.txt"), emit: readme,  optional: true
     tuple val("${task.process}"), val('bcftools'),
           eval("bcftools --version | head -1 | sed 's/bcftools //'"),
           emit: versions, topic: versions
@@ -48,15 +49,17 @@ process BCFTOOLS_ISEC {
 
     script:
     def args = task.ext.args ?: '-n+2 -c none -Oz --write-index=tbi'
+    prefix   = task.ext.prefix ?: "${meta.id}.isec"
     """
-    bcftools isec ${args} -p isec ${vcfs.join(' ')}
+    bcftools isec ${args} -p ${prefix} ${vcfs.join(' ')}
     """
 
     stub:
+    prefix = task.ext.prefix ?: "${meta.id}.isec"
     """
-    mkdir -p isec
-    touch isec/0000.vcf.gz isec/0000.vcf.gz.tbi
-    touch isec/0001.vcf.gz isec/0001.vcf.gz.tbi
-    touch isec/sites.txt isec/README.txt
+    mkdir -p ${prefix}
+    touch ${prefix}/0000.vcf.gz ${prefix}/0000.vcf.gz.tbi
+    touch ${prefix}/0001.vcf.gz ${prefix}/0001.vcf.gz.tbi
+    touch ${prefix}/sites.txt ${prefix}/README.txt
     """
 }

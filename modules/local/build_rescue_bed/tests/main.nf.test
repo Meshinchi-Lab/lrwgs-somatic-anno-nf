@@ -1,0 +1,73 @@
+// modules/local/build_rescue_bed/tests/main.nf.test
+nextflow_process {
+
+    name "Test Process BUILD_RESCUE_BED"
+    script "../main.nf"
+    process "BUILD_RESCUE_BED"
+    tag "modules"
+    tag "build_rescue_bed"
+
+    // Fixture: AnnotSV RefSeq gene BED lines for RUNX1 (NM_001754, NM_001001890,
+    // XM_047441016; minus strand), TERT (NM_198253 coding, NR_149162 non-coding),
+    // TERC (NR_001566 only) and ERG (not in the gene list). The list adds 'Xq',
+    // a non-gene ST9 entry.
+    test("rescue regions and coding exons +/- 2 bp of the listed genes") {
+        when {
+            process {
+                """
+                def fx = "\${projectDir}/tests/fixtures/build_rescue_bed"
+                input[0] = [ [:], file("\${fx}/annotations", checkIfExists: true) ]
+                input[1] = file("\${fx}/genes.list", checkIfExists: true)
+                input[2] = 'GRCh38'
+                input[3] = 2000
+                """
+            }
+        }
+        then {
+            assert process.success
+            def rows = { p -> file(p).readLines().collect { it.split('\t') } }
+
+            // Rescue BED: gene bodies, minus-strand genes padded on the HIGHER end.
+            def rescue = rows(process.out.bed[0][1])
+            assert rescue.find { it[3] == 'TERT' }.take(3) == [ 'chr5', '1253166', '1297068' ]
+            assert rescue.find { it[3] == 'RUNX1' }.take(3) == [ 'chr21', '34787800', '35051302' ]
+            assert !rescue.any { it[3].contains('ERG') }
+            assert file(process.out.dropped[0]).readLines() == [ 'Xq' ]
+
+            // Coding BED: coding part of each exon, 2 bp each side, merged across transcripts.
+            def coding = rows(process.out.coding_bed[0][1])
+            assert coding.every { it[0] ==~ /chr(5|21)/ }
+            def runx1 = coding.findAll { it[3] == 'RUNX1' }.collect { it.take(3).join(':') }
+            assert runx1.first() == 'chr21:34792132:34792612'   // last exon from the CDS start; 3' UTR excluded
+            assert 'chr21:34834407:34834603' in runx1            // fully coding exon 34834409-34834601
+            assert 'chr21:34888803:34889473' in runx1            // XM_047441016 only: every transcript counts
+            assert runx1.last() == 'chr21:35048839:35048901'     // first exon up to the CDS end 35048899
+            // intronic RUNX1 position (chr21:34840000) and the 5' UTR exon are not covered
+            assert !coding.any { it[0] == 'chr21' && (it[1] as long) < 34840000 && (it[2] as long) >= 34840000 }
+            assert !coding.any { it[0] == 'chr21' && (it[2] as long) > 35049080 }
+            // non-coding transcripts (TERC NR_001566, TERT NR_149162) add nothing; ERG is not listed
+            assert !coding.any { it[3] in [ 'TERC', 'ERG' ] }
+            assert coding.findAll { it[3] == 'TERT' }.size() == 16
+        }
+    }
+
+    test("stub") {
+        options "-stub"
+        when {
+            process {
+                """
+                def fx = "\${projectDir}/tests/fixtures/build_rescue_bed"
+                input[0] = [ [:], file("\${fx}/annotations", checkIfExists: true) ]
+                input[1] = file("\${fx}/genes.list", checkIfExists: true)
+                input[2] = 'GRCh38'
+                input[3] = 2000
+                """
+            }
+        }
+        then {
+            assert process.success
+            assert file(process.out.bed[0][1]).name == 'rescue_regions.bed'
+            assert file(process.out.coding_bed[0][1]).name == 'rescue_regions.coding_exons.bed'
+        }
+    }
+}
