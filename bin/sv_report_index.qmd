@@ -777,7 +777,7 @@ assign_driver_tier_cna <- function(st19_amp_name, st19_del_name,
 # SNV driver-priority tier 
 # candidate-gene evidence.
 #   Tier 1 = ONC = "Oncogenic" OR "Likely_oncogenic" AND SYMBOL in candidate panel
-#   Tier 2 = ClinVar pathogenic/likely_pathogenic OR candidate-gene member
+#   Tier 2 = ClinVar Pathogenic / Likely_pathogenic (not Conflicting) OR candidate-gene member
 #   Tier 3 = neither ( SIFT deleterious / PolyPhen damaging predictions) 
 # Tie-breaker `tier_score` = max(CLAIRSTO_VAF, DEEPSOMATIC_VAF) — somatic. ties broken by higher confidence in the somatic call.
 # Short protein-change label from VEP's HGVS (`--hgvs`): "ENSP00000493543.1:p.Val600Glu"
@@ -800,18 +800,25 @@ hgvs_short <- function(hgvsp, hgvsc = NA_character_) {
   dplyr::coalesce(p, c_)
 }
 
+# ClinVar CLNSIG holds Pathogenic or Likely_pathogenic (incl. "Pathogenic/Likely_pathogenic"
+# and the *_low_penetrance classes) as a whole label. A bare "pathogenic" substring
+# would also take "Conflicting_classifications_of_pathogenicity".
+clnsig_is_plp <- function(clnsig) {
+  x <- as.character(clnsig)
+  !is.na(x) & grepl("(^|[^A-Za-z_])(likely_)?pathogenic(_low_penetrance)?([^A-Za-z_]|$)",
+                    x, ignore.case = TRUE, perl = TRUE)
+}
+
 assign_driver_tier_snv <- function(onc, clnsig, candidate_genes,
                                     clairsto_vaf, deepsomatic_vaf) {
   onc_str    <- as.character(onc)
-  clnsig_str <- as.character(clnsig)
   cand_str   <- as.character(candidate_genes)
 
   # ONC substring: "Oncogenic" and "Likely_oncogenic"
-  # ClinVar substring: "Pathogenic", "Likely_pathogenic", "Pathogenic_low_penetrance"
+  # ClinVar: Pathogenic / Likely pathogenic only (clnsig_is_plp), not Conflicting
   has_onc  <- !is.na(onc_str) &
               grepl("ncogenic", onc_str, ignore.case = TRUE)
-  has_cln  <- !is.na(clnsig_str) &
-              grepl("athogenic", clnsig_str, ignore.case = TRUE)
+  has_cln  <- clnsig_is_plp(clnsig)
   has_cand <- !is.na(cand_str) & nzchar(cand_str)
 
   tier <- ifelse(has_onc & has_cand, 1L,
@@ -824,6 +831,36 @@ assign_driver_tier_snv <- function(onc, clnsig, candidate_genes,
   )
   vaf[is.na(vaf) | is.infinite(vaf)] <- 0
   tibble::tibble(driver_tier = tier, tier_score = vaf)
+}
+
+# One row per variant (SAMPLE + CHROM + POS + REF + ALT). FILTER_SNV writes one
+# row per VEP CSQ entry, and VEP --pick_allele_gene gives one entry per gene the
+# variant touches (e.g. TERT plus a symbol-less lncRNA upstream of it), each
+# tiered on its own. Keep the entry with the best driver_tier, then a
+# candidate-panel gene, then the most severe IMPACT, then a named gene, then
+# protein_coding, then input order. The other entries go to Other_genes as
+# "SYMBOL:Consequence" (the Feature ID when VEP gives no symbol), "; "-joined.
+collapse_snv_annotations <- function(df) {
+  if (nrow(df) == 0) return(dplyr::mutate(df, Other_genes = character(0)))
+  col <- function(n) if (n %in% names(df)) as.character(df[[n]]) else rep(NA_character_, nrow(df))
+  given <- function(x) !is.na(x) & nzchar(x) & x != "NA"
+  sym <- col("SYMBOL"); feat <- col("Feature"); csq <- col("Consequence")
+  lbl <- ifelse(given(sym), sym, ifelse(given(feat), feat, "intergenic"))
+  lbl <- ifelse(given(csq), paste0(lbl, ":", csq), lbl)
+  imp <- match(col("IMPACT"), c("HIGH", "MODERATE", "LOW", "MODIFIER"))
+  df |>
+    dplyr::mutate(.row = dplyr::row_number(), .lbl = lbl,
+                  .nocand = !given(col("Candidate_genes")),
+                  .imp = dplyr::coalesce(imp, 5L), .nosym = !given(sym),
+                  .noncoding = !(col("BIOTYPE") %in% "protein_coding")) |>
+    dplyr::group_by(SAMPLE, CHROM, POS, REF, ALT) |>
+    dplyr::arrange(driver_tier, .nocand, .imp, .nosym, .noncoding, .row, .by_group = TRUE) |>
+    dplyr::mutate(Other_genes = paste(unique(.lbl[-1]), collapse = "; "),
+                  .first = min(.row)) |>
+    dplyr::slice(1) |>
+    dplyr::ungroup() |>
+    dplyr::arrange(.first) |>
+    dplyr::select(-c(.row, .lbl, .nocand, .imp, .nosym, .noncoding, .first))
 }
 
 # Split on '|' but only at paren depth 0 — the ST17 hit format embeds gene
@@ -1280,6 +1317,7 @@ qmd_computed_defs <- tibble::tribble(
   "WAKHAN_TYPE",      "Wakhan classification parsed from WAKHAN_ID (GAIN, LOSS, CNLOH), preserved from the caller",
   "second_hit",       "Candidate-gene SNV/SV inside an LOH or loss segment of the same sample: a possible second hit (biallelic). Lists the CNA-table segment(s), e.g. \"LOH chr9:0-22504484 (TCN 2, 2:0)\" or \"LOSS chr10:...\" (TCN <= 1); SNV by POS, SV by POS or (non-BND) END; empty otherwise. Tiers are unchanged",
   "Protein_change",   "Short protein change from VEP HGVSp (e.g. V600E, A68Gfs*51, R201*); empty when VEP gives no protein change",
+  "Other_genes",      "The variant's other VEP gene entries (VEP gives one per gene it touches), as SYMBOL:Consequence, or Feature ID:Consequence when VEP gives no symbol; \"; \"-joined. The table shows one row per variant, for the entry with the best driver_tier, then a candidate-panel gene, then the most severe IMPACT",
   "GERMLINE_RESCUE",  "Original caller label of a germline-labelled call rescued in a candidate-gene coding exon (somatic ClinVar evidence or a rare loss-of-function); empty for normal calls",
   "Existing_variation", "Known variants co-located with the call, from the VEP cache (dbSNP rs IDs, COSMIC COSV IDs); alleles are matched where the source publishes them. Joined with \"&\" by FILTER_SNV",
   "SOMATIC",          "VEP somatic flag for each Existing_variation ID, in the same order and joined with \"&\": 1 = known somatic variant (e.g. COSMIC), 0 = not",
@@ -2589,6 +2627,11 @@ snv_long$Protein_change <- if ("HGVSp" %in% names(snv_long)) dplyr::coalesce(hgv
 # second_hit: candidate-gene SNV inside an LOH / loss segment of the same sample
 # (second_hit_flag, chunk loh-helpers; cna_segments from sv-second-hit). Tier unchanged.
 snv_long$second_hit <- second_hit_flag(snv_long, cna_segments)
+
+# One row per variant: drop the extra per-gene VEP rows (TERT + a symbol-less lncRNA
+# would otherwise show as a T1 and a T2 row); kept in Other_genes. After tier and
+# second_hit, which are per gene.
+snv_long <- collapse_snv_annotations(snv_long)
 
 snv_long <- merge_sample_metadata(snv_long)
 
@@ -4103,7 +4146,7 @@ snv_display_cols <- c(
   "CHROM", "POS", "ID", "REF", "ALT", "CALLER", "GERMLINE_RESCUE",
   "CLAIRSTO_VAF", "DEEPSOMATIC_VAF",
   "SYMBOL", "Consequence", "IMPACT",
-  "Protein_change", "HGVSc", "HGVSp", "SIFT", "PolyPhen",
+  "Protein_change", "HGVSc", "HGVSp", "SIFT", "PolyPhen", "Other_genes",
   "gnomADg_AF", "Existing_variation", "SOMATIC", "CLNSIG", "CLNREVSTAT",
   "SCI", "ONC",
   # CIViC-derived interpretive columns (parsed from CIVIC INFO field).
@@ -4165,7 +4208,7 @@ snv_stats <- snv_long |>
     `Total SNVs (pass2)`     = n(),
     `HIGH IMPACT`            = sum(IMPACT == "HIGH",     na.rm = TRUE),
     `MODERATE IMPACT`        = sum(IMPACT == "MODERATE", na.rm = TRUE),
-    `ClinVar pathogenic`     = sum(grepl("[Pp]athogenic", CLNSIG), na.rm = TRUE),
+    `ClinVar pathogenic`     = sum(clnsig_is_plp(CLNSIG)),   # P / LP, not Conflicting
     .groups = "drop"
   )
 
@@ -4393,7 +4436,7 @@ if (!dir.exists(viz_dir)) {
 | Tier | Criterion | `tier_score` tie-breaker |
 |---|---|---|
 | **T1** | OncoKB `ONC` = "Oncogenic" AND `SYMBOL` in candidate panel. | max(`CLAIRSTO_VAF`, `DEEPSOMATIC_VAF`). |
-| **T2** | ClinVar `CLNSIG` pathogenic-leaning OR `SYMBOL` in candidate panel. | same VAF max. |
+| **T2** | ClinVar `CLNSIG` Pathogenic / Likely pathogenic (not Conflicting) OR `SYMBOL` in candidate panel. | same VAF max. |
 | **T3** | Passed FILTER_SNV on other evidence (SIFT/PolyPhen). | same VAF max. |
 
 ## Row {height="55%" .tabset}
@@ -4484,7 +4527,7 @@ snv_dict_cols <- intersect(c(
   "CHROM", "POS", "ID", "REF", "ALT", "CALLER", "GERMLINE_RESCUE",
   "CLAIRSTO_VAF", "DEEPSOMATIC_VAF",
   "SYMBOL", "Consequence", "IMPACT",
-  "Protein_change", "HGVSc", "HGVSp", "SIFT", "PolyPhen",
+  "Protein_change", "HGVSc", "HGVSp", "SIFT", "PolyPhen", "Other_genes",
   "gnomADg_AF", "Existing_variation", "SOMATIC", "CLNSIG", "CLNREVSTAT",
   "SCI", "ONC",
   "CIViC_Consequence", "CIViC_SYMBOL",

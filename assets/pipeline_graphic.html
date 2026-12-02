@@ -1,0 +1,228 @@
+<!doctype html>
+<!--
+  Source of assets/pipeline_graphic.png (embedded in README.md and slides). Edit this file, then
+  re-render from the repository root:
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
+      --hide-scrollbars --force-device-scale-factor=2 --window-size=1200,1710 \
+      --screenshot="$PWD/assets/pipeline_graphic.png" "file://$PWD/assets/pipeline_graphic.html"
+  (any Chromium works). The PNG must stay 2400 x 3420: keep .canvas at 1200 x 1710 and
+  --window-size equal to it, and make text fit by adjusting the font sizes below.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>lrwgs-somatic-anno-nf workflow</title>
+<style>
+  :root {
+    --ink: #13233f; --muted: #4a5568; --line: #c9d3e3;
+    --sv: #5b3fa0;  --sv-bg: #f1ecfb;  --sv-head: #e3d9f7;
+    --cna: #2e7d32; --cna-bg: #eef7ee; --cna-head: #d9eedb;
+    --snv: #1f5fb0; --snv-bg: #ecf3fc; --snv-head: #d7e6f8;
+    --rep: #a66d00; --rep-bg: #fff6dc; --rep-head: #ffe9a8;
+    --navy: #0f2a52;
+    --fs: 15px;        /* bullet text */
+    --fs-sub: 14px;    /* box subtitles */
+    --fs-head: 18px;   /* box titles */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #ffffff; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); }
+  .canvas { width: 1200px; height: 1710px; padding: 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+
+  header h1 { font-size: 44px; font-weight: 800; letter-spacing: -0.5px; text-align: center; }
+  header h1 .org { color: var(--muted); font-weight: 600; }
+  header p { margin-top: 6px; font-size: 20px; line-height: 1.38; text-align: center; color: #1d3f86; }
+  header p b.sv { color: var(--sv); } header p b.cna { color: var(--cna); } header p b.snv { color: var(--snv); }
+
+  .section-label { align-self: center; background: var(--navy); color: #fff; font-weight: 700; font-size: 18px;
+                   padding: 6px 24px; border-radius: 10px 10px 0 0; margin-bottom: -14px; z-index: 1; }
+
+  .inputs { display: grid; grid-template-columns: 1.42fr 1.1fr 1fr; gap: 12px; }
+  .card { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 16px; background: #fff; }
+  .card h3 { font-size: 19px; margin-bottom: 5px; }
+  .card .sub { font-size: 15px; color: var(--muted); line-height: 1.38; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+  .chip { font-size: 15px; font-weight: 700; padding: 5px 11px; border-radius: 8px; border: 1.5px solid; }
+  .chip.sv { color: var(--sv); background: var(--sv-bg); border-color: #b9a6e6; }
+  .chip.cna { color: var(--cna); background: var(--cna-bg); border-color: #9fd0a3; }
+  .chip.snv { color: var(--snv); background: var(--snv-bg); border-color: #9cc0ea; }
+  .chip.bam { color: #444; background: #f3f4f6; border-color: #c9ccd2; }
+
+  .flow-arrow { text-align: center; color: var(--navy); font-size: 24px; line-height: 1; margin: -4px 0; }
+
+  .pipeline { flex: 1; border: 2px solid var(--navy); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .pipeline > .title { background: var(--navy); color: #fff; padding: 8px 18px; text-align: center; }
+  .pipeline > .title b { font-size: 24px; }
+  /* One grid for the three lanes: a row per stage, so the boxes of a stage line up.
+     Cells in document order: stage tag, SV, SNV, CNA. Empty cells are .pass lines. */
+  .paths { display: grid; grid-template-columns: 26px repeat(3, 1fr); column-gap: 14px; padding: 12px 14px 0; }
+  .lane { font-size: 16.5px; font-weight: 800; text-align: center; padding: 6px 8px; border-radius: 8px; border: 1.5px solid; }
+  .lane span { font-weight: 500; }
+  .lane.sv { color: var(--sv); background: var(--sv-bg); border-color: #b9a6e6; }
+  .lane.cna { color: var(--cna); background: var(--cna-bg); border-color: #9fd0a3; }
+  .lane.snv { color: var(--snv); background: var(--snv-bg); border-color: #9cc0ea; }
+  .tag { writing-mode: vertical-rl; transform: rotate(180deg); display: flex; align-items: center; justify-content: center;
+         background: #eef1f6; border-radius: 7px; font-size: 13.5px; font-weight: 800; letter-spacing: 1.5px;
+         text-transform: uppercase; color: var(--muted); }
+  .step { border: 1.5px solid; border-radius: 11px; overflow: hidden; background: #fff; }
+  .step .h { padding: 6px 10px; font-weight: 800; font-size: var(--fs-head); text-align: center; }
+  .step .h small { display: block; font-weight: 600; font-size: var(--fs-sub); margin-top: 2px; }
+  .step ul { list-style: none; padding: 6px 12px 7px; }
+  .step li { font-size: var(--fs); line-height: 1.3; margin: 2px 0; padding-left: 13px; position: relative; color: #2d3748; }
+  .step li::before { content: "•"; position: absolute; left: 0; }
+  .step.sv { border-color: #b9a6e6; } .step.sv .h { background: var(--sv-head); color: var(--sv); }
+  .step.cna { border-color: #9fd0a3; } .step.cna .h { background: var(--cna-head); color: var(--cna); }
+  .step.snv { border-color: #9cc0ea; } .step.snv .h { background: var(--snv-head); color: var(--snv); }
+  .step.igv { grid-column: span 2; border-color: #aab1e8; }
+  .step.igv .h { background: linear-gradient(90deg, var(--sv-head), var(--snv-head)); color: #34408f; }
+  .down { text-align: center; font-size: 18px; line-height: 1; padding: 3px 0; }
+  .pass { display: flex; justify-content: center; }
+  .pass::before { content: ""; border-left: 2px dashed currentColor; opacity: 0.55; }
+  .sv.down, .sv.pass { color: var(--sv); } .cna.down, .cna.pass { color: var(--cna); } .snv.down, .snv.pass { color: var(--snv); }
+
+  .cohort { margin: 0 14px 12px; border: 2px solid #e0b84a; border-radius: 12px; background: var(--rep-bg); overflow: hidden; }
+  .cohort .h { background: var(--rep-head); color: #6b4500; font-weight: 800; font-size: 18px; padding: 6px 14px; text-align: center; }
+  .cohort .stages { display: grid; grid-template-columns: 1fr 34px 1.55fr; align-items: stretch; padding: 10px; }
+  .stage { background: #fff; border: 1.5px solid #e9cf86; border-radius: 10px; padding: 8px 12px; }
+  .stage b { font-size: var(--fs-head); display: block; margin-bottom: 4px; color: #6b4500; }
+  .stage b small { font-size: var(--fs-sub); font-weight: 600; }
+  .stage li { font-size: var(--fs); line-height: 1.3; color: #2d3748; }
+  .stage ul { list-style: none; } .stage li { padding-left: 13px; position: relative; margin: 2px 0; }
+  .stage li::before { content: "•"; position: absolute; left: 0; }
+  .arrow-r { display: flex; align-items: center; justify-content: center; color: #a66d00; font-size: 26px; }
+
+  .overview { border: 1.5px solid var(--line); border-radius: 14px; padding: 8px 18px;
+              display: grid; grid-template-columns: auto 1fr 1fr; column-gap: 24px; align-items: start; }
+  .overview h4 { grid-row: span 3; align-self: center; font-size: 20px; color: var(--navy); }
+  .check { display: flex; gap: 9px; font-size: var(--fs); line-height: 1.3; margin: 3px 0; }
+  .check i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: #2f9e55; color: #fff;
+             font-style: normal; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin-top: 0; }
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <header>
+    <h1><span class="org">Meshinchi-Lab/</span>lrwgs-somatic-anno-nf</h1>
+    <p>A Nextflow DSL2 pipeline for merging, annotating, filtering and prioritising
+       <b class="sv">structural variants (SVs)</b>, <b class="cna">copy-number alterations (CNAs)</b> and
+       <b class="snv">somatic SNVs / indels</b> from long-read Nanopore whole-genome sequencing (tumour-only).</p>
+  </header>
+
+  <div class="overview">
+    <h4>Overview</h4>
+    <div class="check"><i>✓</i><span>Takes pre-called somatic VCFs from Lumos and wf-somatic-variation, and calls SAVANA SVs</span></div>
+    <div class="check"><i>✓</i><span>Merges callers within each variant type (MINDA for SVs, 2-of-2 consensus for SNVs)</span></div>
+    <div class="check"><i>✓</i><span>Annotates with AnnotSV, VEP, ClinVar, CIViC and user BEDs</span></div>
+    <div class="check"><i>✓</i><span>Filters for clinical relevance with vembrane</span></div>
+    <div class="check"><i>✓</i><span>Ranks driver tiers with T-ALL references (ST17 / ST19) and a candidate-gene panel</span></div>
+    <div class="check"><i>✓</i><span>Produces one cohort-level report with prioritised variants and figures</span></div>
+  </div>
+
+  <div class="section-label">INPUTS (samplesheet, one row per sample)</div>
+  <div class="inputs">
+    <div class="card">
+      <h3>KolmogorovLab/Lumos <span style="font-weight:500;color:var(--muted)">(Meshinchi-Lab fork)</span></h3>
+      <div class="sub">Long-read WGS calling from tumour Nanopore BAMs: SVs, allele-specific copy number and somatic small variants.</div>
+      <div class="chips"><span class="chip sv">SV: Severus</span><span class="chip cna">CNA: Wakhan</span><span class="chip snv">SNV: DeepSomatic</span></div>
+    </div>
+    <div class="card">
+      <h3>epi2me-labs/wf-somatic-variation</h3>
+      <div class="sub">Oxford Nanopore's somatic workflow, run tumour-only.</div>
+      <div class="chips"><span class="chip snv">SNV: ClairS-TO</span></div>
+    </div>
+    <div class="card">
+      <h3>Aligned tumour BAM</h3>
+      <div class="sub">SAVANA SVs are called inside this pipeline (or read from a precomputed SAVANA VCF); reads feed the IGV reports.</div>
+      <div class="chips"><span class="chip bam">BAM</span><span class="chip sv">SV: SAVANA (in pipeline)</span></div>
+    </div>
+  </div>
+
+  <div class="flow-arrow">▼</div>
+
+  <div class="pipeline">
+    <div class="title"><b>lrwgs-somatic-anno-nf</b></div>
+
+    <div class="paths">
+      <div></div>
+      <div class="lane sv">SV <span>· structural variants</span></div>
+      <div class="lane snv">SNV / indel <span>· somatic small variants</span></div>
+      <div class="lane cna">CNA <span>· copy-number alterations</span></div>
+
+      <div></div><div class="down sv">▼</div><div class="pass snv"></div><div class="pass cna"></div>
+
+      <div class="tag">Call</div>
+      <div class="step sv"><div class="h">SAVANA<small>SV calling from the BAM</small></div>
+        <ul><li>Skipped when a SAVANA VCF is supplied</li></ul></div>
+      <div class="pass snv"></div>
+      <div class="pass cna"></div>
+
+      <div></div><div class="down sv">▼</div><div class="pass snv"></div><div class="pass cna"></div>
+
+      <div class="tag">Merge</div>
+      <div class="step sv"><div class="h">MERGE_SV + MINDA_ANNOTATIONS<small>(Severus + SAVANA)</small></div>
+        <ul><li>Reheader, sort and index each caller VCF</li>
+            <li>MINDA ensemble; CALLER = MINDA / SEVERUS / SAVANA</li></ul></div>
+      <div class="step snv"><div class="h">MERGE_SNV<small>(ClairS-TO + DeepSomatic)</small></div>
+        <ul><li>Normalization and consensus SNVs with bcftools</li>
+            <li>Candidate-gene rescues: single-caller PASS; germline-labelled coding calls</li></ul></div>
+      <div class="pass cna"></div>
+
+      <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="down cna">▼</div>
+
+      <div class="tag">Annotate</div>
+      <div class="step sv"><div class="h">ANNOTATIONS_SV<small>(AnnotSV, KnotAnnotSV, VEP)</small></div>
+        <ul><li>AnnotSV with user BEDs (e.g. ST17)</li>
+            <li>Optional VEP: gnomAD SV + ClinVar SV</li></ul></div>
+      <div class="step snv"><div class="h">ANNOTATIONS_SNV<small>(ClinVar, CIViC, VEP)</small></div>
+        <ul><li>ClinVar incl. ONC / SCI somatic classes</li>
+            <li>CIViC evidence</li>
+            <li>VEP consequence, gnomAD AF, SIFT / PolyPhen</li></ul></div>
+      <div class="step cna"><div class="h">ANNOTATIONS_CNA<small>(Wakhan; AnnotSV, KnotAnnotSV)</small></div>
+        <ul><li>Standardise IDs, tag CALLER</li>
+            <li>AnnotSV with user CNA BEDs</li></ul></div>
+
+      <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="down cna">▼</div>
+
+      <div class="tag">Filter</div>
+      <div class="step sv"><div class="h">FILTER_SV<small>(vembrane, two passes)</small></div>
+        <ul><li>Clinical relevance filters (ACMG, AnnotSV), and custom reference SV BEDs</li>
+            <li>hVAF haplotype-imbalance filter and SV consensus calls retained</li>
+            <li>gnomAD population frequency filter</li></ul></div>
+      <div class="step snv"><div class="h">FILTER_SNV<small>(vembrane)</small></div>
+        <ul><li>ClinVar / ONC / SCI Tier I–II, or novel high-impact on the candidate panel</li>
+            <li>gnomAD population frequency filter</li></ul></div>
+      <div class="step cna"><div class="h">FILTER_CNA<small>(vembrane, two passes)</small></div>
+        <ul><li>ACMG Class and Custom Reference CNA BEDs / pathogenic evidence</li>
+            <li>Copy-number change or LOH, with confidence</li>
+            <li>Allelic imbalance</li></ul></div>
+
+      <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="pass cna"></div>
+
+      <div class="tag">Review</div>
+      <div class="step igv"><div class="h">IGV_REPORTS_SV<small>(igv-reports: SVs + SNVs)</small></div>
+        <ul><li>Per-sample HTML for small / medium / large SVs</li>
+            <li>Filtered SNVs added to the small-SV report</li>
+            <li>Tumour BAM reads with user BED, gnomAD SV and gene tracks</li></ul></div>
+      <div class="pass cna"></div>
+
+      <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="down cna">▼</div>
+    </div>
+
+    <div class="cohort">
+      <div class="h">Cohort level · report + figures</div>
+      <div class="stages">
+        <div class="stage"><b>COHORT_MERGE_SV + GENOMIC_VIZ</b>
+          <ul><li>Jasmine merge: recurrent SVs across samples</li>
+              <li>Circos (cohort + per sample) and maftools oncoprint</li></ul></div>
+        <div class="arrow-r">⇄</div>
+        <div class="stage"><b>SV_REPORT_INDEX <small>(Quarto, two passes)</small></b>
+          <ul><li>Driver tiers 1–3 for every SV, CNA and SNV; the tiered TSVs feed the cohort merge and figures</li>
+              <li>Final Quarto dashboard <code>index.html</code>: recurrence, LOH second hits, circos, oncoprint</li>
+              <li>ProteinPaint DISCO / lollipop / fusion exports; links to IGV, KnotAnnotSV, VEP</li></ul></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

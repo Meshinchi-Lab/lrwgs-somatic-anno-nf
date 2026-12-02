@@ -234,8 +234,10 @@ The `ACMG_class` used by the SV and CNA filters and tiers comes from AnnotSV, wh
 | Tier | Criterion | `tier_score` tie-breaker |
 |---|---|---|
 | **T1** | ClinVar oncogenicity `ONC` field contains "oncogenic" ("Oncogenic" + "Likely_oncogenic") **AND** `SYMBOL` is in the candidate-gene `--candidateGenesFile` panel. | max(`CLAIRSTO_VAF`, `DEEPSOMATIC_VAF`) reports the higher VAF somatic call. |
-| **T2** | ClinVar `CLNSIG` matches "pathogenic" (catches "Pathogenic", "Likely_pathogenic", "Pathogenic_low_penetrance") **OR** `SYMBOL` is in the candidate-gene panel. | same VAF max. |
+| **T2** | ClinVar `CLNSIG` is Pathogenic or Likely pathogenic ("Pathogenic", "Likely_pathogenic", "Pathogenic/Likely_pathogenic", "*_low_penetrance"; "Conflicting_classifications_of_pathogenicity" does not count) **OR** `SYMBOL` is in the candidate-gene panel. | same VAF max. |
 | **T3** | Has some pathogenicity evidence (SIFT deleterious / PolyPhen damaging predictions). | same VAF max. |
+
+VEP gives one consequence per gene a variant touches (`--pick_allele_gene`), and each is tiered separately. The SNV table and `cohort_snv.tsv` then keep one row per variant. That row is the gene entry with the best tier, then a candidate-panel gene, then the most severe `IMPACT`. The variant's other genes are listed in `Other_genes` (for example `NDE1:intron_variant`). The per-gene rows remain in the FILTER_SNV TSVs.
 
 
 ### Custom References 
