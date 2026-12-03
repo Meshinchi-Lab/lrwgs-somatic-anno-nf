@@ -1,0 +1,69 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##contig=<ID=chr3,length=198295559>
+##ALT=<ID=DEL,Description="Deletion">
+##INFO=<ID=END,Number=.,Type=Integer,Description="END">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SVLEN">
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SVTYPE">
+##INFO=<ID=Annotation_mode,Number=.,Type=String,Description="Annotation_mode">
+##INFO=<ID=Gene_name,Number=.,Type=String,Description="Gene_name">
+##INFO=<ID=Gene_count,Number=.,Type=Integer,Description="Gene_count">
+##INFO=<ID=Overlapped_CDS_percent,Number=.,Type=Integer,Description="Overlapped_CDS_percent">
+##INFO=<ID=Frameshift,Number=.,Type=String,Description="Frameshift">
+##INFO=<ID=Location,Number=.,Type=String,Description="Location">
+##INFO=<ID=Dist_nearest_SS,Number=.,Type=Integer,Description="Dist_nearest_SS">
+##INFO=<ID=Nearest_SS_type,Number=.,Type=String,Description="Nearest_SS_type">
+##INFO=<ID=RE_gene,Number=.,Type=String,Description="RE_gene">
+##INFO=<ID=B_gain_source,Number=.,Type=String,Description="B_gain_source">
+##INFO=<ID=B_loss_source,Number=.,Type=String,Description="B_loss_source">
+##INFO=<ID=P_gain_phen,Number=.,Type=String,Description="P_gain_phen">
+##INFO=<ID=P_gain_source,Number=.,Type=String,Description="P_gain_source">
+##INFO=<ID=P_loss_phen,Number=.,Type=String,Description="P_loss_phen">
+##INFO=<ID=P_loss_source,Number=.,Type=String,Description="P_loss_source">
+##INFO=<ID=P_ins_phen,Number=.,Type=String,Description="P_ins_phen">
+##INFO=<ID=P_ins_source,Number=.,Type=String,Description="P_ins_source">
+##INFO=<ID=CytoBand,Number=.,Type=String,Description="CytoBand">
+##INFO=<ID=ENCODE_blacklist_left,Number=.,Type=String,Description="ENCODE_blacklist_left">
+##INFO=<ID=ENCODE_blacklist_right,Number=.,Type=String,Description="ENCODE_blacklist_right">
+##INFO=<ID=ACMG,Number=.,Type=String,Description="ACMG">
+##INFO=<ID=AnnotSV_ranking_criteria,Number=.,Type=String,Description="AnnotSV_ranking_criteria">
+##INFO=<ID=PRECISE,Number=0,Type=Flag,Description="PRECISE">
+##INFO=<ID=DETAILED_TYPE,Number=1,Type=String,Description="DETAILED_TYPE">
+##INFO=<ID=MAPQ,Number=1,Type=Integer,Description="MAPQ">
+##INFO=<ID=MATE_ID,Number=1,Type=String,Description="MATE_ID">
+##INFO=<ID=INSIDE_VNTR,Number=1,Type=String,Description="INSIDE_VNTR">
+##INFO=<ID=CALLER,Number=1,Type=String,Description="CALLER">
+##INFO=<ID=SAVANA_SVTYPE,Number=1,Type=String,Description="SAVANA_SVTYPE">
+##INFO=<ID=TUMOUR_READ_SUPPORT,Number=1,Type=Integer,Description="TUMOUR_READ_SUPPORT">
+##INFO=<ID=TUMOUR_AF,Number=2,Type=Float,Description="TUMOUR_AF">
+##INFO=<ID=CLASS,Number=1,Type=String,Description="CLASS">
+##INFO=<ID=Closest_left,Number=.,Type=String,Description="Closest_left">
+##INFO=<ID=Closest_right,Number=.,Type=String,Description="Closest_right">
+##INFO=<ID=name_ST17_Alterations.SV.All_INV,Number=.,Type=String,Description="name_ST17_Alterations.SV.All_INV">
+##INFO=<ID=score_ST17_Alterations.SV.All_INV,Number=.,Type=String,Description="score_ST17_Alterations.SV.All_INV">
+##INFO=<ID=name_ST17_Alterations.SV.All_DEL,Number=.,Type=String,Description="name_ST17_Alterations.SV.All_DEL">
+##INFO=<ID=score_ST17_Alterations.SV.All_DEL,Number=.,Type=String,Description="score_ST17_Alterations.SV.All_DEL">
+##INFO=<ID=name_ST17_Alterations.SV.All_INS,Number=.,Type=String,Description="name_ST17_Alterations.SV.All_INS">
+##INFO=<ID=score_ST17_Alterations.SV.All_INS,Number=.,Type=String,Description="score_ST17_Alterations.SV.All_INS">
+##INFO=<ID=name_ST17_Alterations.SV.All_DUP,Number=.,Type=String,Description="name_ST17_Alterations.SV.All_DUP">
+##INFO=<ID=score_ST17_Alterations.SV.All_DUP,Number=.,Type=String,Description="score_ST17_Alterations.SV.All_DUP">
+##INFO=<ID=name_ST17_Alterations.SV.All_BND,Number=.,Type=String,Description="name_ST17_Alterations.SV.All_BND">
+##INFO=<ID=score_ST17_Alterations.SV.All_BND,Number=.,Type=String,Description="score_ST17_Alterations.SV.All_BND">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="GT">
+##FORMAT=<ID=VAF,Number=1,Type=Float,Description="VAF">
+##FORMAT=<ID=hVAF,Number=3,Type=Float,Description="hVAF">
+##FORMAT=<ID=DR,Number=1,Type=Integer,Description="DR">
+##FORMAT=<ID=DV,Number=1,Type=Integer,Description="DV">
+##INFO=<ID=ACMG_class,Number=1,Type=Integer,Description="ACMG_class">
+##INFO=<ID=AnnotSV_ranking_score,Number=1,Type=Float,Description="AnnotSV_ranking_score">
+##INFO=<ID=gnomAD_SV,Number=.,Type=String,Description="gnomAD_SV">
+##INFO=<ID=gnomAD_SV_AF,Number=.,Type=String,Description="gnomAD_SV_AF">
+##INFO=<ID=ClinVar_SV_CLNSIG,Number=.,Type=String,Description="ClinVar_SV_CLNSIG">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	s1
+chr3	1000000	panel_severus	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=1070000;MAPQ=60;CALLER=SEVERUS;ACMG_class=1;Gene_name=FHIT;gnomAD_SV_AF=0.0001;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10
+chr3	2000000	panel_minda	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=2070000;MAPQ=60;CALLER=MINDA;ACMG_class=1;Gene_name=LOC1|FHIT,FHIT,LOC1;gnomAD_SV_AF=0.0001;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10
+chr3	3000000	offpanel_minda	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=3070000;MAPQ=60;CALLER=MINDA;ACMG_class=1;Gene_name=MACROD2;gnomAD_SV_AF=0.0001;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10
+chr3	4000000	substring_minda	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=4070000;MAPQ=60;CALLER=MINDA;ACMG_class=1;Gene_name=FHIT-AS1;gnomAD_SV_AF=0.0001;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10
+chr3	5000000	nogene_minda	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=5070000;MAPQ=60;CALLER=MINDA;ACMG_class=1;gnomAD_SV_AF=0.0001;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10
+chr3	6000000	panel_common	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=6070000;MAPQ=60;CALLER=MINDA;ACMG_class=1;Gene_name=FHIT;gnomAD_SV_AF=0.2;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10
+chr3	7000000	vus_minda	N	<DEL>	60	PASS	PRECISE;SVTYPE=DEL;SVLEN=70000;END=7070000;MAPQ=60;CALLER=MINDA;ACMG_class=3;Gene_name=MACROD2;gnomAD_SV_AF=0.0001;ClinVar_SV_CLNSIG=Pathogenic	GT:VAF:hVAF:DR:DV	0/1:0.2:0,0.3,0:40:10

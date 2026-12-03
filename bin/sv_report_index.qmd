@@ -4168,6 +4168,16 @@ snv_display <- snv_long |>
 
 snv_tier_col_js <- which(names(snv_display) == "driver_tier") - 1L
 
+# gnomAD AFs in scientific notation, one decimal (1.1e-3): fixed rounding showed rare
+# variants as 0.000. Display only; the cells stay numeric, so sorting and the column
+# filter use the full value.
+snv_af_cols_js <- which(names(snv_display) %in% c("gnomADg_AF", "gnomADe_AF")) - 1L
+snv_af_render  <- DT::JS(
+  "function(data, type) {",
+  "  if (type !== 'display' || data === null || data === '') return data;",
+  "  return Number(data) === 0 ? '0' : Number(data).toExponential(1);",
+  "}")
+
 # Tier pills: CSS via dt_style_pills() (defined in dt-readability).
 
 DT::datatable(
@@ -4178,19 +4188,16 @@ DT::datatable(
     dom = "Bfrtip", buttons = c("csv", "excel"),
     pageLength = 15, scrollX = TRUE, autoWidth = TRUE,
     rowGroup = list(dataSrc = snv_tier_col_js),
-    order = list(list(snv_tier_col_js, "asc"))
+    order = list(list(snv_tier_col_js, "asc")),
+    columnDefs = list(list(targets = as.list(snv_af_cols_js), render = snv_af_render))
   )
 ) |>
   dt_style_pills() |>
-  # Round every VAF / allele-frequency column to 3 significant digits for
-  # readability. Raw values (7+ decimals for gnomAD) survive in the cohort_snv.tsv
-  # output for programmatic joins. `intersect(...)` guards against any of
-  # these columns being absent in the display frame (e.g. gnomAD not run).
+  # Round the VAF columns to 3 decimals for readability. Raw values survive in the
+  # cohort_snv.tsv output for programmatic joins. `intersect(...)` guards against
+  # any of these columns being absent in the display frame.
   DT::formatRound(
-    columns = intersect(
-      c("CLAIRSTO_VAF", "DEEPSOMATIC_VAF", "gnomADg_AF", "gnomADe_AF"),
-      names(snv_display)
-    ),
+    columns = intersect(c("CLAIRSTO_VAF", "DEEPSOMATIC_VAF"), names(snv_display)),
     digits = 3
   )
 ```

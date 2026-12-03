@@ -234,7 +234,8 @@ workflow NANOPORE_VARIANT_CALLING_ANNO {
 
     FILTER_SV(
         ANNOTATIONS_SV.out.annotsv_vcf,
-        ANNOTATIONS_SV.out.vep_vcf
+        ANNOTATIONS_SV.out.vep_vcf,
+        ch_candidate_genes_file
     )
 
     //

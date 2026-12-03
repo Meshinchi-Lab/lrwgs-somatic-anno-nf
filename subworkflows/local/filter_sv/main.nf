@@ -4,8 +4,8 @@
 // Pass 2: prioritization gate (consensus/uncertain-ACMG) AND (ST17 overlap OR pathogenic gain OR RE_gene).
 //
 
-include { VEMBRANE_FILTER     as VEMBRANE_FILTER_PASS1      } from '../../../modules/nf-core/vembrane/filter/main'
-include { VEMBRANE_FILTER     as VEMBRANE_FILTER_PASS2      } from '../../../modules/nf-core/vembrane/filter/main'
+include { VEMBRANE_FILTER_WITH_AUX as VEMBRANE_FILTER_PASS1 } from '../../../modules/local/vembrane/filter_with_aux/main'
+include { VEMBRANE_FILTER_WITH_AUX as VEMBRANE_FILTER_PASS2 } from '../../../modules/local/vembrane/filter_with_aux/main'
 include { VEMBRANE_TABLE      as VEMBRANE_TABLE_PASS1       } from '../../../modules/nf-core/vembrane/table/main'
 include { VEMBRANE_TABLE      as VEMBRANE_TABLE_PASS2       } from '../../../modules/nf-core/vembrane/table/main'
 
@@ -25,6 +25,7 @@ workflow FILTER_SV {
     take:
     annotsv_vcf  // channel: [ val(meta), path(vcf) ]      — AnnotSV-only VCF; used when VEP is not configured
     vep_vcf      // channel: [ val(meta), path(vcf.gz) ]   — VEP VCF (AnnotSV INFO + gnomAD/ClinVar CSQ)
+    candidate_genes // value channel: path(candidate gene panel) or []
 
     main:
 
@@ -46,7 +47,7 @@ workflow FILTER_SV {
     //      both bypass the PRECISE requirement.
     //   2. ACMG_class not benign (∉ {1, 2}). NA/absent ACMG is retained because
     //      the InfoTuple-safe default coerces missing → "0", which is also
-    //      outside {"1", "2"}.
+    //      outside {"1", "2"}. Candidate-panel genes are exempt (panel_gene below).
     //
     // InfoTuple-safe pattern: AnnotSV fields declared Number=. arrive in
     // vembrane as InfoTuple (a Python tuple subclass). The chain
@@ -77,7 +78,17 @@ workflow FILTER_SV {
 
     def acmg_class_rescue = 'str(INFO.get("ACMG_class") or "0").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] in ("3", "4", "5")'
 
-    def pass1_expr = """'(INFO.get("PRECISE", False) or INFO.get("CALLER", "") in ("SAVANA", "MINDA") or (""" + st17_hit + """) or (""" + acmg_class_rescue + """)) and str(INFO.get("ACMG_class") or "0").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] not in ("1", "2") and ((INFO.get("SVTYPE", "") == "BND" and ("chr" + str(CHROM).replace("chr", "") + ":") not in str(ALT)) or (""" + st17_hit + """) or max((float(x) for x in (INFO.get("gnomAD_SV_AF") or []) if x is not None and str(x) != "."), default=0.0) < 0.10)'"""
+    // SV overlaps a gene of the candidate panel (params.candidateGenesFile; exact symbol
+    // match on Gene_name, never Closest_left/right). Exempts the SV from the ACMG benign
+    // rules: pass 1 clause 2 and pass 2 clause A. ACMG class 1-2 is a germline call
+    // (AnnotSV: the SV lies inside a common population loss/gain), so it also removed
+    // somatic deletions in fragile-site genes, e.g. FHIT in COLO829. Every other rule
+    // still applies. Switched on the param, as candidate_genes is always a channel.
+    def panel_gene = params.candidateGenesFile
+        ? 'any(g in AUX["candidate_genes"] for s in (INFO.get("Gene_name") or []) for g in str(s).split("|"))'
+        : 'False'
+
+    def pass1_expr = """'(INFO.get("PRECISE", False) or INFO.get("CALLER", "") in ("SAVANA", "MINDA") or (""" + st17_hit + """) or (""" + acmg_class_rescue + """)) and (str(INFO.get("ACMG_class") or "0").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] not in ("1", "2") or """ + panel_gene + """) and ((INFO.get("SVTYPE", "") == "BND" and ("chr" + str(CHROM).replace("chr", "") + ":") not in str(ALT)) or (""" + st17_hit + """) or max((float(x) for x in (INFO.get("gnomAD_SV_AF") or []) if x is not None and str(x) != "."), default=0.0) < 0.10)'"""
 
     // Table expression: single, unified across VEP-on / VEP-off. gnomAD_SV + gnomAD_SV_AF + ClinVar_SV_CLNSIG columns are always emitted; empty
     // strings when VEP off, populated by SPLIT_VEP_TO_INFO's INFO/* tags when VEP on.
@@ -156,7 +167,7 @@ workflow FILTER_SV {
     ]
     def table_expr = table_cols.join(', ')
 
-    VEMBRANE_FILTER_PASS1( raw_input_ch, pass1_expr )
+    VEMBRANE_FILTER_PASS1( raw_input_ch.map { meta, vcf -> [ meta, vcf, [] ] }, pass1_expr, candidate_genes, 'candidate_genes' )
 
     VEMBRANE_FILTER_PASS1.out.vcf
         .join( raw_input_ch, by: 0 )
@@ -178,6 +189,7 @@ workflow FILTER_SV {
     //
     // Structure (all hard ANDs):
     //   A. Consensus / uncertain-ACMG   — CALLER == MINDA OR ACMG ∈ {3,4,5,NA,""}
+    //                                     OR a candidate-panel gene (panel_gene)
     //   B. Clinical relevance           — ST17 hit (5 SVTYPE cols) OR P_gain
     //                                     OR RE_gene OR ClinVar pathogenic
     //   C. Rare in gnomAD               — max(gnomAD_SV_AF) < 1%
@@ -221,7 +233,7 @@ workflow FILTER_SV {
 
     def pass2_clauses = [
         // A. Consensus / uncertain-ACMG
-        '(INFO.get("CALLER", "") == "MINDA" or str(INFO.get("ACMG_class") or "").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] in ("3", "4", "5", "NA", ""))',
+        '(INFO.get("CALLER", "") == "MINDA" or str(INFO.get("ACMG_class") or "").replace("(","").replace(")","").replace(chr(39),"").split(",")[0].strip().split(".")[0] in ("3", "4", "5", "NA", "") or ' + panel_gene + ')',
         // B. Clinical relevance
         '(' + st17_hit + ' or str(INFO.get("P_gain_source") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA") or str(INFO.get("RE_gene") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("", "NA") or "athogenic" in chr(44).join(str(x) for x in (INFO.get("ClinVar_SV_CLNSIG") or [])))',
         // C. Rare in gnomAD (<1%) — bypassed for (a) interchromosomal BNDs
@@ -264,7 +276,7 @@ workflow FILTER_SV {
     ]
     def pass2_expr = "'" + pass2_clauses.join(' and ') + "'"
 
-    VEMBRANE_FILTER_PASS2( BCFTOOLS_VIEW_PASS1.out.vcf, pass2_expr )
+    VEMBRANE_FILTER_PASS2( BCFTOOLS_VIEW_PASS1.out.vcf.map { meta, vcf -> [ meta, vcf, [] ] }, pass2_expr, candidate_genes, 'candidate_genes' )
 
     // BND rescue for pass 2 searches the pass 1 bgzipped output for orphaned mates;
     // the sort reads the rescue output, as in pass 1.

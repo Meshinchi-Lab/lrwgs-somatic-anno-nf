@@ -1,0 +1,62 @@
+// subworkflows/local/filter_sv/tests/main.nf.test
+//
+// Candidate-panel exemption from the ACMG benign rules (pass 1 and pass 2). Fixture records:
+//   panel_severus    class 1, panel gene, Severus only
+//   panel_minda      class 1, panel gene next to another gene, MINDA consensus
+//   offpanel_minda   class 1, gene not on the panel
+//   substring_minda  class 1, FHIT-AS1: symbols must match exactly
+//   nogene_minda     class 1, intergenic
+//   panel_common     class 1, panel gene, gnomAD AF 0.2: the other rules still apply
+//   vus_minda        class 3, gene not on the panel (control)
+nextflow_workflow {
+
+    name "Test Workflow FILTER_SV"
+    script "./wrapper.nf"
+    workflow "FILTER_SV_TEST"
+    tag "subworkflows"
+    tag "filter_sv"
+
+    test("ACMG-benign SVs in candidate-panel genes are kept") {
+        when {
+            params { candidateGenesFile = "tests/fixtures/filter_sv/panel.list" }
+            workflow {
+                """
+                def fx = "\${projectDir}/tests/fixtures/filter_sv"
+                input[0] = channel.of( [ [ id: 's1' ], file("\${fx}/annotated_sv.vcf.tsv", checkIfExists: true) ] )
+                input[1] = channel.value( file("\${fx}/panel.list", checkIfExists: true) )
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def ids = { out ->
+                def rows = file(out[0][1]).readLines().collect { it.split('\t', -1) as List }
+                rows.drop(1).collect { it[ rows[0].indexOf('ID') ] }
+            }
+            assert ids(workflow.out.pass1) == [ 'panel_severus', 'panel_minda', 'vus_minda' ]
+            assert ids(workflow.out.pass2) == [ 'panel_severus', 'panel_minda', 'vus_minda' ]
+        }
+    }
+
+    test("no candidate panel: every ACMG-benign SV is dropped") {
+        when {
+            params { candidateGenesFile = null }
+            workflow {
+                """
+                def fx = "\${projectDir}/tests/fixtures/filter_sv"
+                input[0] = channel.of( [ [ id: 's1' ], file("\${fx}/annotated_sv.vcf.tsv", checkIfExists: true) ] )
+                input[1] = channel.value( [] )
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def ids = { out ->
+                def rows = file(out[0][1]).readLines().collect { it.split('\t', -1) as List }
+                rows.drop(1).collect { it[ rows[0].indexOf('ID') ] }
+            }
+            assert ids(workflow.out.pass1) == [ 'vus_minda' ]
+            assert ids(workflow.out.pass2) == [ 'vus_minda' ]
+        }
+    }
+}

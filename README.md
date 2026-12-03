@@ -69,7 +69,7 @@ Applies a clinical relevance filter to the VEP-annotated VCF (or the AnnotSV VCF
 | Filter | Field | Criterion |
 |--------|-------|-----------|
 | Precise breakpoints | `PRECISE` flag | Must be present |
-| Not benign | `ACMG_class` | Not class 1 (benign) or class 2 (likely benign) |
+| Not benign | `ACMG_class` | Not class 1 (benign) or class 2 (likely benign), unless the SV overlaps a candidate-panel gene |
 | gnomAD population frequency | `ANN["gnomAD_SV_AF"]` (VEP CSQ) | All overlapping gnomAD SVs must have AF < 10% |
 
 **Inclusion criteria** (at least one must be true):
@@ -84,6 +84,7 @@ Applies a clinical relevance filter to the VEP-annotated VCF (or the AnnotSV VCF
 | COSMIC somatic SV | `Cosmic_ID` non-empty |
 
 Additional per-record refinements: 
+ * Candidate-panel exemption: an SV whose `Gene_name` contains a gene of `--candidateGenesFile` is kept whatever its ACMG class (both passes). ACMG class 1–2 reflects germline population losses and gains, so it also removed somatic deletions in fragile-site genes such as FHIT. All other filters still apply.
  * hVAF haplotype-imbalance filter
  * Tier-3 MINDA-only rescue (T3 records must have consensus support unless they overlap an ST17 BED region). 
  * BND mate rescue: after each pass, `BCFTOOLS_RESCUE_BND` adds back a breakend that failed while its mate (`INFO/MATE_ID`) passed, so a translocation keeps both records; pass 2 takes it from the pass-1 VCF. Same-chromosome pairs arrive as one record (see ANNOTATIONS_SV step 3).

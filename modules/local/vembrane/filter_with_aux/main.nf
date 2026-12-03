@@ -3,8 +3,8 @@
 // Thin wrapper over vembrane filter that adds an explicit `path(aux_file)`
 // input. The nf-core vembrane/filter module doesn't have an aux file input,
 // so we duplicate its structure here and pass --aux NAME=PATH alongside the
-// expression. Used by FILTER_SNV to make the candidate gene list available
-// as AUX["candidate_genes"] in the filter expression.
+// expression. Used by FILTER_SNV and FILTER_SV to make the candidate gene list
+// available as AUX["candidate_genes"] in the filter expression.
 //
 // Inputs:
 //   tuple val(meta), path(vcf), path(tbi)
