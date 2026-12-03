@@ -1,0 +1,36 @@
+// subworkflows/local/filter_snv/tests/main.nf.test
+//
+// ClinVar CLNSIG can join several labels with "/", "|" or ",". Fixture records (intron
+// variants off the panel unless noted, so only ClinVar can keep them):
+//   p, p_lp, p_risk, p_lowpen   Pathogenic alone and in combined labels      -> kept
+//   conflicting, vus            not pathogenic                               -> dropped
+//   p_lp_common                 Pathogenic/Likely_pathogenic, gnomAD AF 0.05 -> dropped
+//   damaging_vus                damaging missense in a panel gene            -> kept
+//   damaging_b_lb               the same variant, Benign/Likely_benign       -> dropped
+nextflow_workflow {
+
+    name "Test Workflow FILTER_SNV"
+    script "./wrapper.nf"
+    workflow "FILTER_SNV_TEST"
+    tag "subworkflows"
+    tag "filter_snv"
+
+    test("combined ClinVar labels are read label by label") {
+        when {
+            workflow {
+                """
+                def fx = "\${projectDir}/tests/fixtures/filter_snv"
+                input[0] = channel.of( [ [ id: 's1' ], file("\${fx}/annotated_snv.vcf.tsv", checkIfExists: true) ] )
+                input[1] = channel.of( [ [ id: 's1' ], [] ] )
+                input[2] = channel.value( file("\${fx}/panel.list", checkIfExists: true) )
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def rows = file(workflow.out.tsv[0][1]).readLines().collect { it.split('\t', -1) as List }
+            def ids = rows.drop(1).collect { it[ rows[0].indexOf('ID') ] }
+            assert ids == [ 'p', 'p_lp', 'p_risk', 'p_lowpen', 'damaging_vus' ]
+        }
+    }
+}

@@ -1,0 +1,36 @@
+##fileformat=VCFv4.2
+##VEP="v115"
+##FILTER=<ID=PASS,Description="All filters passed">
+##contig=<ID=chr1,length=248956422>
+##INFO=<ID=CLNSIG,Number=.,Type=String,Description="CLNSIG">
+##INFO=<ID=CLNREVSTAT,Number=.,Type=String,Description="CLNREVSTAT">
+##INFO=<ID=ONCREVSTAT,Number=.,Type=String,Description="ONCREVSTAT">
+##INFO=<ID=RS,Number=.,Type=String,Description="RS">
+##INFO=<ID=ONC,Number=.,Type=String,Description="ONC">
+##INFO=<ID=SCIREVSTAT,Number=.,Type=String,Description="SCIREVSTAT">
+##INFO=<ID=CLNDN,Number=.,Type=String,Description="CLNDN">
+##INFO=<ID=ONCCONF,Number=.,Type=String,Description="ONCCONF">
+##INFO=<ID=ONCDN,Number=.,Type=String,Description="ONCDN">
+##INFO=<ID=GENEINFO,Number=1,Type=String,Description="GENEINFO">
+##INFO=<ID=SCIDN,Number=.,Type=String,Description="SCIDN">
+##INFO=<ID=SCI,Number=.,Type=String,Description="SCI">
+##INFO=<ID=CLAIRSTO_DP,Number=1,Type=Integer,Description="CLAIRSTO_DP">
+##INFO=<ID=CLAIRSTO_VAF,Number=1,Type=Float,Description="CLAIRSTO_VAF">
+##INFO=<ID=CALLER,Number=1,Type=String,Description="CALLER">
+##INFO=<ID=GERMLINE_RESCUE,Number=1,Type=String,Description="GERMLINE_RESCUE">
+##INFO=<ID=DEEPSOMATIC_VAF,Number=A,Type=Float,Description="DEEPSOMATIC_VAF">
+##INFO=<ID=DEEPSOMATIC_DP,Number=1,Type=Integer,Description="DEEPSOMATIC_DP">
+##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|EXON|INTRON|HGVSc|HGVSp|cDNA_position|CDS_position|Protein_position|Amino_acids|Codons|Existing_variation|DISTANCE|STRAND|FLAGS|SYMBOL_SOURCE|HGNC_ID|CANONICAL|SIFT|PolyPhen|HGVS_OFFSET|gnomADe_AF|gnomADe_AFR_AF|gnomADe_AMR_AF|gnomADe_ASJ_AF|gnomADe_EAS_AF|gnomADe_FIN_AF|gnomADe_MID_AF|gnomADe_NFE_AF|gnomADe_REMAINING_AF|gnomADe_SAS_AF|gnomADg_AF|gnomADg_AFR_AF|gnomADg_AMI_AF|gnomADg_AMR_AF|gnomADg_ASJ_AF|gnomADg_EAS_AF|gnomADg_FIN_AF|gnomADg_MID_AF|gnomADg_NFE_AF|gnomADg_REMAINING_AF|gnomADg_SAS_AF|CLIN_SIG|SOMATIC|PHENO">
+##INFO=<ID=VT,Number=1,Type=String,Description="VT">
+##INFO=<ID=CIVIC,Number=.,Type=String,Description="CIVIC">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	s1
+chr1	1000	p	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Pathogenic;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	2000	p_lp	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Pathogenic/Likely_pathogenic;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	3000	p_risk	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Pathogenic|risk_factor;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	4000	p_lowpen	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Pathogenic,_low_penetrance;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	5000	conflicting	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Conflicting_classifications_of_pathogenicity;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	6000	vus	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Uncertain_significance;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	7000	p_lp_common	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Pathogenic/Likely_pathogenic;CSQ=T|intron_variant|MODIFIER|GENEX|||ENST1|protein_coding||||||||||||||||||||0.05||||||||||0.05|||||||||||||	GT	0/1
+chr1	8000	damaging_vus	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Uncertain_significance;CSQ=T|missense_variant|MODERATE|RUNX1|||ENST1|protein_coding|||||||||||||||||deleterious(0)|probably_damaging(1)||0.00001||||||||||0.00001|||||||||||||	GT	0/1
+chr1	9000	damaging_b_lb	C	T	60	PASS	CALLER=DEEPSOMATIC;DEEPSOMATIC_VAF=0.4;DEEPSOMATIC_DP=40;CLNSIG=Benign/Likely_benign;CSQ=T|missense_variant|MODERATE|RUNX1|||ENST1|protein_coding|||||||||||||||||deleterious(0)|probably_damaging(1)||0.00001||||||||||0.00001|||||||||||||	GT	0/1

@@ -6,7 +6,8 @@
 //   ( (no GERMLINE_RESCUE tag AND (A or B or C or D))
 //     OR (GERMLINE_RESCUE tag AND (C or B2 or L)) ) AND gnomADg_AF-rarity-gate
 //
-//   A. CLNSIG pathogenic-leaning (clinical override; gene-agnostic)
+//   A. CLNSIG has a Pathogenic / Likely_pathogenic label, also in combined values
+//      (clinical override; gene-agnostic)
 //   B. SCI Tier I/II somatic clinical impact (2024 fields)
 //   C. ONC oncogenic (2024 fields)
 //   D. Novel-variant path: HIGH/MODERATE IMPACT + VAF >= snv_min_vaf in at
@@ -50,7 +51,7 @@
 //   L.  a loss-of-function consequence (frameshift_variant, stop_gained,
 //       splice_acceptor_variant, splice_donor_variant, start_lost) with gnomAD
 //       exome AND genome AF < snv_germline_rescue_max_af (missing = 0) and
-//       CLNSIG not Benign / Likely_benign / Benign/Likely_benign.
+//       no Benign / Likely_benign label in CLNSIG.
 //   ANN["Consequence"] is a list of SO terms in vembrane (VEP joins them with
 //   "&"), hence the any(...) membership test.
 
@@ -81,12 +82,19 @@ workflow FILTER_SNV {
     // so a startswith("Tier_I") test would also admit Tier III and Tier IV.
     def sci_tier_1_2 = 'str(INFO.get("SCI") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Tier_I_-_Strong", "Tier_II_-_Potential")'
 
+    // ClinVar CLNSIG, label by label: one value can join several with "/", "|" or ","
+    // (Pathogenic/Likely_pathogenic, Pathogenic|risk_factor, Pathogenic,_low_penetrance,
+    // Benign/Likely_benign). Comparing the whole value missed all of these.
+    def clnsig_labels     = 'str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").replace(" ","").replace("|","/").replace(",","/").split("/")'
+    def clnsig_pathogenic = 'any(c in ("Pathogenic", "Likely_pathogenic", "Pathogenic_low_penetrance", "Likely_pathogenic_low_penetrance", "Drug_response") for c in ' + clnsig_labels + ')'
+    def clnsig_benign     = 'any(c in ("Benign", "Likely_benign") for c in ' + clnsig_labels + ')'
+
     def filter_expr = """'(
         (
             (
                 INFO.get("GERMLINE_RESCUE") is None
                 and (
-                    str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") in ("Pathogenic", "Likely_pathogenic", "Pathogenic_low_penetrance", "Likely_pathogenic_low_penetrance", "Drug_response")
+                    ${clnsig_pathogenic}
                     or
                     ${sci_tier_1_2}
                     or
@@ -95,7 +103,7 @@ workflow FILTER_SNV {
                     (
                         ANN.get("IMPACT", "") in ("HIGH", "MODERATE")
                         and max([v for v in (INFO.get("CLAIRSTO_VAF"), INFO.get("DEEPSOMATIC_VAF")) if v is not None] or [0.0]) >= ${snv_min_vaf}
-                        and str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("Benign", "Likely_benign")
+                        and not ${clnsig_benign}
                         and "deleterious" in str(ANN.get("SIFT") or "").lower()
                         and "damaging" in str(ANN.get("PolyPhen") or "").lower()
                         ${gene_clause}
@@ -114,7 +122,7 @@ workflow FILTER_SNV {
                         any(c in ("frameshift_variant", "stop_gained", "splice_acceptor_variant", "splice_donor_variant", "start_lost") for c in (ANN.get("Consequence") or []))
                         and (ANN.get("gnomADe_AF") or 0.0) < ${germline_max_af}
                         and (ANN.get("gnomADg_AF") or 0.0) < ${germline_max_af}
-                        and str(INFO.get("CLNSIG") or "").replace("(","").replace(")","").replace(chr(39),"").strip(", .") not in ("Benign", "Likely_benign", "Benign/Likely_benign")
+                        and not ${clnsig_benign}
                     )
                 )
             )
