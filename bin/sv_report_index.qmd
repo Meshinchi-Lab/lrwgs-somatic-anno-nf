@@ -986,6 +986,9 @@ user_cols_regex <- build_user_cols_regex()
 # marked !important: an !important stylesheet rule beats an inline style.
 cat('
 <style>
+  /* Information page: size each row to its content (Quarto writes equal 1fr rows). */
+  #information > .bslib-grid { grid-template-rows: none !important; grid-auto-rows: max-content !important; }
+  #information .datatables, #information .cell-output-display { flex: 0 0 auto !important; }
   /*  Layout: width is handled per-DT-chunk via `#| column: screen-inset`
      (Quarto chunk option). This widens those specific chunks beyond the
      centered article body without overriding Bootstrap container widths
@@ -1316,6 +1319,7 @@ qmd_computed_defs <- tibble::tribble(
   "CNA_TYPE",         "Copy-number call type: DUP (gain) or DEL (loss) from the record's ALT, or LOH when one haplotype CN is 0 and the other >= 1 at TCN >= 2 (the DUP and DEL halves of a Wakhan CNLOH record, collapsed into one row; a 1:0 segment at TCN 1 stays DEL). Selects the ST19 entries used for the tier (DUP: AMP/GAIN; DEL and LOH: DEL/LOSS) and the colour",
   "WAKHAN_TYPE",      "Wakhan classification parsed from WAKHAN_ID (GAIN, LOSS, CNLOH), preserved from the caller",
   "second_hit",       "Candidate-gene SNV/SV inside an LOH or loss segment of the same sample: a possible second hit (biallelic). Lists the CNA-table segment(s), e.g. \"LOH chr9:0-22504484 (TCN 2, 2:0)\" or \"LOSS chr10:...\" (TCN <= 1); SNV by POS, SV by POS or (non-BND) END; empty otherwise. Tiers are unchanged",
+  "hVAF",             "Haplotype-specific variant allele frequency from Severus, in the order unphased, haplotype 1, haplotype 2",
   "Protein_change",   "Short protein change from VEP HGVSp (e.g. V600E, A68Gfs*51, R201*); empty when VEP gives no protein change",
   "Other_genes",      "The variant's other VEP gene entries (VEP gives one per gene it touches), as SYMBOL:Consequence, or Feature ID:Consequence when VEP gives no symbol; \"; \"-joined. The table shows one row per variant, for the entry with the best driver_tier, then a candidate-panel gene, then the most severe IMPACT",
   "GERMLINE_RESCUE",  "Original caller label of a germline-labelled call rescued in a candidate-gene coding exon (somatic ClinVar evidence or a rare loss-of-function); empty for normal calls",
@@ -1389,6 +1393,7 @@ render_data_dict <- function(display_df, dict_tbl, caption = NULL) {
     # cells are nowrap report-wide; see dt-readability).
     class     = "display dt-wrapcells",
     filter    = "none", rownames = FALSE, width = "100%",
+    fillContainer = FALSE, height = "auto",   # natural height: all rows, no inner scrollbar
     options   = list(dom = "t", pageLength = 100, ordering = FALSE,
                      autoWidth = TRUE,
                      columnDefs = list(list(width = "18%", targets = 0),
@@ -3974,7 +3979,10 @@ if (!is.null(jm_recur) && nrow(jm_recur) > 0) {
         "corroboration.")))) |>
     dt_style_pills()
 } else {
-  htmltools::HTML(paste0("<p style='color:#666; margin:10px 0;'>", jm_note, "</p>"))
+  # No table to show: let this row (the last on the SV page) shrink to the note.
+  htmltools::HTML(paste0(
+    "<style>#sv > .bslib-grid { grid-template-rows: minmax(3em, 1fr) 760px 620px max-content !important; }</style>",
+    "<p style='color:#666; margin:10px 0;'>", jm_note, "</p>"))
 }
 ```
 
@@ -4413,42 +4421,50 @@ if (!dir.exists(viz_dir)) {
 
 # Information {scrolling="true"}
 
-<!-- Reference page: tier-scheme tables, column dictionaries, citations. On a
-     non-scrolling page the three tier-scheme cards were clipped after the T1
-     row and the column-dictionary card collapsed to its header (66 px for a
-     23-row table), observed 2026-10-22. Scrolling lets each card take its
-     natural height; the row heights below are minimums, not fractions of the
-     viewport. -->
+<!-- Reference page: documentation links, tier schemes, column dictionaries, notes.
+     Each row takes its content's height (`#information` rule in dt-readability):
+     percentages of a scrolling page left ~800 px of blank space (2026-12-03). Titles go on .card divs;
+     with orientation rows a `###` heading is a column and its title is not shown. -->
 
-## Row {height="40%"}
+## Row
 
-### SV tier scheme {title="SV tier scheme"}
+::: {.card title="Documentation"}
+This report lists the structural variants (SV), copy-number alterations (CNA) and somatic SNVs / indels that passed the pipeline's filters, ranked by driver tier. Methods, filter rules, parameters and output files are documented on GitHub: [**Meshinchi-Lab/lrwgs-somatic-anno-nf**](https://github.com/Meshinchi-Lab/lrwgs-somatic-anno-nf#readme).
 
-| Tier | Criterion | `tier_score` tie-breaker |
-|---|---|---|
-| **T1** | Any SVTYPE-matched `name_ST17_*` hit (empirical T-ALL recurrence BED). | max integer score across the SVTYPE-matched `score_ST17_*` cells. |
-| **T2** | No ST17 hit, but candidate-gene overlap. | count of overlapping candidate genes. |
-| **T3** | Neither ST17 nor candidate-gene, but survived pass2 vembrane gate. | `AnnotSV_ranking_score`. |
+- **Filters:** [FILTER_SV](https://github.com/Meshinchi-Lab/lrwgs-somatic-anno-nf#filter_sv), [FILTER_CNA](https://github.com/Meshinchi-Lab/lrwgs-somatic-anno-nf#filter_cna), [FILTER_SNV](https://github.com/Meshinchi-Lab/lrwgs-somatic-anno-nf#filter_snv)
+- **Benign-class SVs:** AnnotSV's ACMG class 1--2 SVs are removed, unless they overlap a candidate-panel gene.
+- **Germline-labelled SNVs:** rescued only in coding exons of candidate-panel genes; see the `GERMLINE_RESCUE` column.
+:::
 
-### CNA tier scheme {title="CNA tier scheme"}
+## Row
 
-| Tier | Criterion | `tier_score` tie-breaker |
-|---|---|---|
-| **T1** | Any of four SVTYPE-matched `name_ST19_Alterations.CNV.Recurrent_*` hits. | max integer score across the four SVTYPE-matched `score_ST19_*` |
-| **T2** | Candidate-gene overlap. | count of overlapping candidate genes. |
-| **T3** | Passed FILTER_CNA on other evidence. | `AnnotSV_ranking_score`. |
+::: {.card title="SV driver tiers"}
+| Tier | Criterion | Ranked by |
+|-----|------------------------------|--------------|
+| **T1** | Matches a recurrent T-ALL SV of the same type (ST17 reference). | Highest ST17 score |
+| **T2** | No ST17 match, but a candidate-panel gene is overlapped or is the nearest gene. | Number of candidate genes |
+| **T3** | Other filtered SVs called by both Severus and SAVANA (MINDA consensus). | AnnotSV ranking score |
+:::
 
-### SNV tier scheme {title="SNV tier scheme"}
+::: {.card title="CNA driver tiers"}
+| Tier | Criterion | Ranked by |
+|-----|------------------------------|--------------|
+| **T1** | Matches a recurrent T-ALL CNA of the same direction (ST19 reference). LOH is matched as a loss, and also as a gain at 3 or more copies. | Highest ST19 score |
+| **T2** | No ST19 match, but a candidate-panel gene is overlapped or is the nearest gene. | Number of candidate genes |
+| **T3** | Other CNAs that passed FILTER_CNA. | AnnotSV ranking score |
+:::
 
-| Tier | Criterion | `tier_score` tie-breaker |
-|---|---|---|
-| **T1** | OncoKB `ONC` = "Oncogenic" AND `SYMBOL` in candidate panel. | max(`CLAIRSTO_VAF`, `DEEPSOMATIC_VAF`). |
-| **T2** | ClinVar `CLNSIG` Pathogenic / Likely pathogenic (not Conflicting) OR `SYMBOL` in candidate panel. | same VAF max. |
-| **T3** | Passed FILTER_SNV on other evidence (SIFT/PolyPhen). | same VAF max. |
+::: {.card title="SNV driver tiers"}
+| Tier | Criterion | Ranked by |
+|-----|------------------------------|--------------|
+| **T1** | ClinVar Oncogenic / Likely oncogenic **and** a candidate-panel gene. | Highest VAF |
+| **T2** | ClinVar Pathogenic / Likely pathogenic (not Conflicting), **or** a candidate-panel gene. | Highest VAF |
+| **T3** | Other SNVs that passed FILTER_SNV. | Highest VAF |
+:::
 
-## Row {height="55%" .tabset}
+## Row {.tabset}
 
-### SV columns {title="SV column definitions"}
+:::: {.card title="SV column definitions"}
 
 ```{r pass2-sv-datadict-btn, results = "asis"}
 #| eval: !expr exists("pass2_clean") && nrow(pass2_clean) > 0 && exists("dict_download_button")
@@ -4477,12 +4493,14 @@ if (!exists("jm_join") || is.null(jm_join)) sv_display_cols <- setdiff(sv_displa
 
 render_data_dict(
   pass2_clean[, sv_display_cols, drop = FALSE], dict_sv,
-  caption = "SV column definitions (limited to columns shown in the DT below)"
+  caption = "SV column definitions (columns shown in the SV table)"
 )
 ```
 
 
-### CNA columns {title="CNA column definitions"}
+::::
+
+:::: {.card title="CNA column definitions"}
 
 ```{r pass2-cna-datadict-btn, results = "asis"}
 #| eval: !expr exists("cna_pass2_clean") && nrow(cna_pass2_clean) > 0 && exists("dict_download_button")
@@ -4515,7 +4533,9 @@ render_data_dict(
 ```
 
 
-### SNV columns {title="SNV column definitions"}
+::::
+
+:::: {.card title="SNV column definitions"}
 
 ```{r snv-datadict-btn, results = "asis"}
 #| eval: !expr exists("snv_long") && nrow(snv_long) > 0 && exists("dict_download_button")
@@ -4550,14 +4570,14 @@ render_data_dict(
 ```
 
 
-## Row {.collapsed}
+::::
 
-### Pipeline notes {title="DISCO promotion + citations"}
+## Row
 
-**Only `driver_tier == 1` records** from all three variant tables are serialized into the DISCO plot's `mlst` array. The cohort DISCO plot on the Overview page shows the union of Tier-1 events across every sample. Per-sample DISCO HTMLs are written to `protein_paint_out/` under `results/sv_report/`.
+::: {.card title="Notes and citations"}
+**Figures.** The DISCO and lollipop plots show Tier 1 variants only. Per-sample files are in `sv_report/protein_paint_out/` in the output folder.
 
-The `params$candidate_genes` panel and customized BED files from `nextflow.config` are found in `results/annotsv/setupuseranno/` for down-stream investigations.
-
+**References used.** The candidate-gene panel and the custom BED files are copied to `annotsv/setupuseranno/` in the output folder.
 
 **Citations**
 
@@ -4566,5 +4586,8 @@ The `params$candidate_genes` panel and customized BED files from `nextflow.confi
 3. Ahmad, T. et al. Wakhan: reconstruction of chromosome-scale copy number profiles of tumor genomes with long-read sequencing. medRxiv (2025).
 4. Keskus, A.G. et al. Severus detects somatic structural variation and complex rearrangements in cancer genomes using long-read sequencing. Nat Biotechnol 44, 247–257 (2026).
 5. Elrick, H. et al. SAVANA: reliable analysis of somatic structural variants and copy number aberrations using long-read sequencing. Nat Methods 22, 1436–1446 (2025).
-6. Zheng, Z. et al. ClairS: a deep-learning method for long-read somatic small variant calling. bioRxiv (2023).
+6. Chen, L. et al. ClairS-TO: a deep-learning method for long-read tumor-only somatic small variant calling. Nat Commun (2025).
 7. Park, J. et al. Accurate somatic small variant discovery for multiple sequencing technologies with DeepSomatic. Nat Biotechnol (2025).
+
+All tools are cited in [CITATIONS.md](https://github.com/Meshinchi-Lab/lrwgs-somatic-anno-nf/blob/main/CITATIONS.md).
+:::
