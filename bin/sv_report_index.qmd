@@ -795,8 +795,12 @@ hgvs_short <- function(hgvsp, hgvsc = NA_character_) {
   for (k in names(aa3_to_1)) p <- gsub(k, aa3_to_1[[k]], p, fixed = TRUE)
   p <- sub("^\\((.*)\\)$", "\\1", p)       # predicted consequences are written p.(...)
   p[!has_p] <- NA_character_
+  # Indexing, not ifelse(): ifelse() on zero rows returns logical(0), which
+  # coalesce() refuses to combine with character (a cohort with no Tier 1 SNV).
   c_ <- as.character(hgvsc)
-  c_ <- ifelse(!is.na(c_) & nzchar(c_) & c_ != "NA", sub("^[^:]*:", "", c_), NA_character_)
+  has_c <- !is.na(c_) & nzchar(c_) & c_ != "NA"
+  c_ <- sub("^[^:]*:", "", c_)
+  c_[!has_c] <- NA_character_
   dplyr::coalesce(p, c_)
 }
 

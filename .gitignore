@@ -39,3 +39,6 @@ retrieve*.py
 # nf-test's temporary wrapper scripts in the repo root (left behind by an interrupted run)
 .nf-test-*.nf
 00_archive
+bin/make_candidate_panel.py
+bin/make_test_data_archive.sh
+bin/make_reference_archive.sh

@@ -103,9 +103,9 @@
 
   <header>
     <h1><span class="org">Meshinchi-Lab/</span>lrwgs-somatic-anno-nf</h1>
-    <p>A Nextflow DSL2 pipeline for merging, annotating, filtering and prioritising
+    <p>A Nextflow DSL2 pipeline for merging, annotating, filtering and prioritizing
        <b class="sv">structural variants (SVs)</b>, <b class="cna">copy-number alterations (CNAs)</b> and
-       <b class="snv">somatic SNVs / indels</b> from long-read Nanopore whole-genome sequencing (tumour-only).</p>
+       <b class="snv">somatic SNVs / indels</b> from long-read Nanopore whole-genome sequencing (tumor-only).</p>
   </header>
 
   <div class="overview">
@@ -115,23 +115,23 @@
     <div class="check"><i>✓</i><span>Annotates with AnnotSV, VEP, ClinVar, CIViC and user BEDs</span></div>
     <div class="check"><i>✓</i><span>Filters for clinical relevance with vembrane</span></div>
     <div class="check"><i>✓</i><span>Ranks driver tiers with T-ALL references (ST17 / ST19) and a candidate-gene panel</span></div>
-    <div class="check"><i>✓</i><span>Produces one cohort-level report with prioritised variants and figures</span></div>
+    <div class="check"><i>✓</i><span>Produces one cohort-level report with prioritized variants and figures</span></div>
   </div>
 
   <div class="section-label">INPUTS (samplesheet, one row per sample)</div>
   <div class="inputs">
     <div class="card">
       <h3>KolmogorovLab/Lumos <span style="font-weight:500;color:var(--muted)">(Meshinchi-Lab fork)</span></h3>
-      <div class="sub">Long-read WGS calling from tumour Nanopore BAMs: SVs, allele-specific copy number and somatic small variants.</div>
+      <div class="sub">Long-read WGS calling from tumor Nanopore BAMs: SVs, allele-specific copy number and somatic small variants.</div>
       <div class="chips"><span class="chip sv">SV: Severus</span><span class="chip cna">CNA: Wakhan</span><span class="chip snv">SNV: DeepSomatic</span></div>
     </div>
     <div class="card">
       <h3>epi2me-labs/wf-somatic-variation</h3>
-      <div class="sub">Oxford Nanopore's somatic workflow, run tumour-only.</div>
+      <div class="sub">Oxford Nanopore's somatic workflow, run tumor-only.</div>
       <div class="chips"><span class="chip snv">SNV: ClairS-TO</span></div>
     </div>
     <div class="card">
-      <h3>Aligned tumour BAM</h3>
+      <h3>Aligned tumor BAM</h3>
       <div class="sub">SAVANA SVs are called inside this pipeline (or read from a precomputed SAVANA VCF); reads feed the IGV reports.</div>
       <div class="chips"><span class="chip bam">BAM</span><span class="chip sv">SV: SAVANA (in pipeline)</span></div>
     </div>
@@ -164,7 +164,7 @@
             <li>MINDA ensemble; CALLER = MINDA / SEVERUS / SAVANA</li></ul></div>
       <div class="step snv"><div class="h">MERGE_SNV<small>(ClairS-TO + DeepSomatic)</small></div>
         <ul><li>Normalization and consensus SNVs with bcftools</li>
-            <li>Candidate-gene rescues: single-caller PASS; germline-labelled coding calls</li></ul></div>
+            <li>Candidate-gene rescues: single-caller PASS; germline-labeled coding calls</li></ul></div>
       <div class="pass cna"></div>
 
       <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="down cna">▼</div>
@@ -178,7 +178,7 @@
             <li>CIViC evidence</li>
             <li>VEP consequence, gnomAD AF, SIFT / PolyPhen</li></ul></div>
       <div class="step cna"><div class="h">ANNOTATIONS_CNA<small>(Wakhan; AnnotSV, KnotAnnotSV)</small></div>
-        <ul><li>Standardise IDs, tag CALLER</li>
+        <ul><li>Standardize IDs, tag CALLER</li>
             <li>AnnotSV with user CNA BEDs</li></ul></div>
 
       <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="down cna">▼</div>
@@ -202,7 +202,7 @@
       <div class="step igv"><div class="h">IGV_REPORTS_SV<small>(igv-reports: SVs + SNVs)</small></div>
         <ul><li>Per-sample HTML for small / medium / large SVs</li>
             <li>Filtered SNVs added to the small-SV report</li>
-            <li>Tumour BAM reads with user BED, gnomAD SV and gene tracks</li></ul></div>
+            <li>Tumor BAM reads with user BED, gnomAD SV and gene tracks</li></ul></div>
       <div class="pass cna"></div>
 
       <div></div><div class="down sv">▼</div><div class="down snv">▼</div><div class="down cna">▼</div>

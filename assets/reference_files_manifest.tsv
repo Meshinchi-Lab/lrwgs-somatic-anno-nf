@@ -13,15 +13,13 @@ clinvar_20260627.vcf.gz.tbi	data/clinvar/clinvar_20260627.vcf.gz.tbi	https://ftp
 01-Jul-2026-civic_accepted.vcf.gz.tbi	data/reference/01-Jul-2026-civic_accepted.vcf.gz.tbi	derived: bcftools index -t (no upstream URL)
 hg19ToHg38.over.chain.gz	data/reference/hg19ToHg38.over.chain.gz	https://hgdownload.soe.ucsc.edu/goldenPath/hg19/liftOver/hg19ToHg38.over.chain.gz
 cytoBandIdeo.hg38.txt.gz	data/reference/cytoBandIdeo.hg38.txt.gz	https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cytoBandIdeo.txt.gz
+refGene.sorted.txt.gz	data/reference/refGene.sorted.txt.gz	https://s3.amazonaws.com/igv.org.genomes/hg38/refGene.sorted.txt.gz
+refGene.sorted.txt.gz.tbi	data/reference/refGene.sorted.txt.gz.tbi	https://s3.amazonaws.com/igv.org.genomes/hg38/refGene.sorted.txt.gz.tbi
 EnsDb.Hsapiens.v110.sqlite	data/reference/EnsDb.Hsapiens.v110.sqlite	Bioconductor AnnotationHub AH113665 (ensembldb); https://bioconductor.org/packages/AnnotationHub/
 contigs.chr.hg38.txt	data/reference/contigs.chr.hg38.txt	https://raw.githubusercontent.com/cortes-ciriano-lab/savana/refs/heads/main/example/contigs.chr.hg38.txt
 HGNC_TCR_genes.tsv	data/reference/HGNC_TCR_genes.tsv	curated from HGNC gene groups (TR receptor loci); https://www.genenames.org/data/genegroup/
-ST9.alterations_OncoKB_cancer_genes.txt	data/reference/genomic_basis_tall/ST9.alterations_OncoKB_cancer_genes.txt	derived from Suppl. Table 9 of https://doi.org/10.1038/s41586-024-07807-0 (Polonen et al. Nature 632:1082, 2024)
-ST16_Alterations.SV.Recurrent_BND.bed	data/reference/genomic_basis_tall/ST16_Alterations.SV.Recurrent_BND.bed	derived from Suppl. Table 16 of https://doi.org/10.1038/s41586-024-07807-0
-ST16_Alterations.SV.Recurrent_DEL.bed	data/reference/genomic_basis_tall/ST16_Alterations.SV.Recurrent_DEL.bed	derived from Suppl. Table 16 of https://doi.org/10.1038/s41586-024-07807-0
-ST16_Alterations.SV.Recurrent_DUP.bed	data/reference/genomic_basis_tall/ST16_Alterations.SV.Recurrent_DUP.bed	derived from Suppl. Table 16 of https://doi.org/10.1038/s41586-024-07807-0
-ST16_Alterations.SV.Recurrent_INS.bed	data/reference/genomic_basis_tall/ST16_Alterations.SV.Recurrent_INS.bed	derived from Suppl. Table 16 of https://doi.org/10.1038/s41586-024-07807-0
-ST16_Alterations.SV.Recurrent_INV.bed	data/reference/genomic_basis_tall/ST16_Alterations.SV.Recurrent_INV.bed	derived from Suppl. Table 16 of https://doi.org/10.1038/s41586-024-07807-0
+ST9.alterations_OncoKB_cancer_genes.txt	data/reference/genomic_basis_tall/ST9.alterations_OncoKB_cancer_genes.txt	NOT ARCHIVED (OncoKB data): build with bin/make_candidate_panel.py from the OncoKB cancer gene list (https://www.oncokb.org/cancer-genes) and ST9.alterations_T-ALL_cancer_genes.txt
+ST9.alterations_T-ALL_cancer_genes.txt	data/reference/genomic_basis_tall/ST9.alterations_T-ALL_cancer_genes.txt	T-ALL genes of Suppl. Table 9 of https://doi.org/10.1038/s41586-024-07807-0 (Polonen et al. 2024)
 ST17_Alterations.SV.All_BND.bed	data/reference/genomic_basis_tall/ST17_Alterations.SV.All_BND.bed	derived from Suppl. Table 17 of https://doi.org/10.1038/s41586-024-07807-0
 ST17_Alterations.SV.All_DEL.bed	data/reference/genomic_basis_tall/ST17_Alterations.SV.All_DEL.bed	derived from Suppl. Table 17 of https://doi.org/10.1038/s41586-024-07807-0
 ST17_Alterations.SV.All_DUP.bed	data/reference/genomic_basis_tall/ST17_Alterations.SV.All_DUP.bed	derived from Suppl. Table 17 of https://doi.org/10.1038/s41586-024-07807-0
