@@ -446,6 +446,8 @@ wget -P data/reference https://raw.githubusercontent.com/cortes-ciriano-lab/sava
 
 ## Zenodo archive — recommended
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25044999.svg)](https://doi.org/10.5281/zenodo.25044999)
+
 The zenodo archive can be found [here](https://doi.org/10.5281/zenodo.25044999). 
 
 | Contents | |
