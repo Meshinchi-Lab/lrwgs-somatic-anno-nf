@@ -52,7 +52,7 @@ The `CALLER` field values are:
 
 ### ANNOTATIONS_SV
 
-1. **Concatenate** annotated Severus VCF + SAVANA only VCF (`BCFTOOLS_CONCAT`)
+1. **Concatenate** annotated Severus VCF + SAVANA only VCF (`BCFTOOLS_CONCAT`), only when `--add_savana_sv true`. With the default (`false`) only the annotated Severus VCF, tagged `MINDA` or `SEVERUS`, is carried forward, so SAVANA-only calls are not annotated, filtered or tiered (this keeps the KnotAnnotSV HTML small enough to open)
 2. **Sort + index** the merged VCF
 3. **AnnotSV** annotation — structural variant annotation with optional user-supplied BED files (FtIncludedInSV / SVincludedInFt / AnyOverlap overlap categories); see [User BED annotations](#user-bed-annotations) below. 
 4. **BCFTOOLS_REHEADER_SAVANA_FMT** — restore the Severus/SAVANA FORMAT definitions AnnotSV drops, and put contig names back on the reference FASTA's, read from its `.fai` (`bcftools annotate --rename-chrs` + `bcftools reheader --fai`). 
@@ -62,25 +62,27 @@ The `CALLER` field values are:
 
 ### FILTER_SV
 
-Applies a clinical relevance filter to the annotated VCF using [vembrane](https://github.com/vembrane/vembrane). When VEP is not configured the gnomAD and ClinVar checks are omitted and vembrane filters on AnnotSV INFO fields only.
+Applies a clinical relevance filter to the annotated VCF using [vembrane](https://github.com/vembrane/vembrane), in two sequential passes (`subworkflows/local/filter_sv/main.nf`, `pass1_expr` and `pass2_clauses`). When VEP is not configured the gnomAD and ClinVar checks are omitted and vembrane filters on AnnotSV INFO fields only. "ST17 hit" below means a non-empty `name_ST17_*` field (user BED annotations).
 
-**Hard filters**:
+**Pass 1**:
 
-| Filter | Field | Criterion |
+| Clause | Field | Criterion |
 |--------|-------|-----------|
-| Precise breakpoints | `PRECISE` flag | Must be present, where available |
-| Not benign | `ACMG_class` | Not class 1 (benign) or class 2 (likely benign), unless the SV overlaps a candidate gene |
-| gnomAD population frequency | `ANN["gnomAD_SV_AF"]` (VEP CSQ) | All overlapping gnomAD SVs must have AF < 10% |
+| Precision or support | `PRECISE`, `CALLER`, `name_ST17_*`, `ACMG_class` | `PRECISE` set, OR `CALLER` is `MINDA`/`SAVANA`, OR ST17 hit, OR ACMG class 3–5 |
+| Not benign | `ACMG_class` | Not class 1 (benign) or 2 (likely benign); NA retained; waived for candidate-panel genes |
+| gnomAD population frequency | `ANN["gnomAD_SV_AF"]` (VEP CSQ) | max overlapping AF < 10%; bypassed for interchromosomal BNDs and ST17 hits |
 
-**Inclusion criteria** (at least one must be true):
+**Pass 2**:
 
-| Criterion | Field | Source
-|-----------|-------|-------|
-| Consensus call (Severus + SAVANA) | `CALLER == "MINDA"` | MINDA ensemble
-| VUS or higher | `ACMG_class` 3, 4, or 5 | AnnotSV
-| Pathogenic in databases | `P_gain_source`, `P_loss_source`, or `P_ins_source` non-empty | AnnotSV
-| T-ALL cohort SV overlap | `name_ST17_*` INFO field non-empty (user BED annotations) | AnnotSV 
-| ClinVar pathogenic | `ANN["ClinVar_SV_CLNSIG"]` contains "Pathogenic" | ClinVar VCF (optional)
+| Clause | Field | Criterion |
+|--------|-------|-----------|
+| A. Consensus / uncertain ACMG | `CALLER`, `ACMG_class` | `CALLER == "MINDA"`, OR ACMG class 3, 4, 5 or NA/empty, OR candidate-panel gene |
+| B. Clinical relevance | `name_ST17_*`, `P_gain_source`, `RE_gene`, `ClinVar_SV_CLNSIG` | ST17 hit, OR `P_gain_source` non-empty, OR `RE_gene` non-empty, OR ClinVar SV pathogenic |
+| C. Rare in gnomAD | `ANN["gnomAD_SV_AF"]` | max overlapping AF < 1%; bypassed for interchromosomal BNDs and ST17 hits |
+| D. Not in a VNTR | `INSIDE_VNTR` | not `TRUE` |
+| E. Not in the ENCODE blacklist | `ENCODE_blacklist_left`, `ENCODE_blacklist_right` | both empty |
+| F. Haplotype support | `FORMAT/hVAF` | hVAF of haplotype 1 or 2 > 0, OR ST17 hit |
+| G. Read support | `INFO/MAPQ`, `FORMAT/DV` | MAPQ ≥ 20 AND DV ≥ 5, OR ST17 hit |
 
 
 Additional per record refinements: 
@@ -164,7 +166,7 @@ Vembrane filter over the fully annotated SNV VCF.
 | C. ClinVar oncogenic | `ONC` contains "Oncogenic" or "Likely_oncogenic" |
 | D. Novel-variant path | HIGH/MODERATE IMPACT + `CLAIRSTO_VAF` or `DEEPSOMATIC_VAF` ≥ `params.snv_min_vaf` (default 0.05) + SIFT `deleterious` + PolyPhen `damaging` + `--candidateGenesFile` hit + exclude Benign / Likely_benign label in `CLNSIG` |
 
-`ANN.gnomADg_AF < params.snv_gnomad_af_max` (default 0.001) applied, so a common ClinVar Pathogenic variant that is frequent in gnomAD is dropped as a soft PoN.
+`ANN.gnomADg_AF < params.snv_gnomad_af_max` (default 0.001) applied, so a common ClinVar Pathogenic variant that is frequent in gnomAD is dropped as a soft PoN. The AIEOP-BFM T-ALL cohort runs (`pipeline_info/params_2026-12-*.json`) set `--snv_gnomad_af_max 0.01`; use that value to reproduce them.
 
 Germline-labeled rescues (`INFO/GERMLINE_RESCUE`, from MERGE_SNV) pass only on B, C, or a loss-of-function consequence (frameshift, stop gained, splice acceptor/donor, start lost) with gnomAD exome and genome AF < `params.snv_germline_rescue_max_af` (default 0.0001) and ClinVar not benign; the report shows the caller's label in the `GERMLINE_RESCUE` column.
 
@@ -199,7 +201,7 @@ Output: `results/sv_report/index.html`
 
 ### GENOMIC_VIZ — cohort circos and oncoprint
 
-Runs when `run_genomic_viz` is set (default true). A `CIRCOS` renders PNG + SVG for the cohort using the Circlize R package. Next, filtered TSV are converted into a **MAF** + copy-number table + gene list for **maftools**, and an oncoprint is generated with  `MAFTOOLS_ONCOPLOT` (Bioconductor 2.26.0) to create a gene × sample oncoprint with SNV classes from VEP consequence. 
+Runs when `run_genomic_viz` is set (default true). A `CIRCOS` process renders PNG + SVG for the cohort and per sample with [Circos](https://circos.ca) v0.69.9 (`biocontainers/circos:0.69.9`). Next, filtered TSV are converted into a **MAF** + copy-number table + gene list for **maftools**, and an oncoprint is generated with  `MAFTOOLS_ONCOPLOT` (Bioconductor 2.26.0) to create a gene × sample oncoprint with SNV classes from VEP consequence. 
 
 `SV_*` classes and Amp/Del. Encodings: link color = `driver_tier`, thickness = cohort `n_any`, Tier-1 gene labels (SV breakpoint genes, copy-number candidate genes, SNV genes); oncoprint rows = candidate panel genes with a non-synonymous SNV, SV or copy-number alteration plus genes with such an alteration in ≥ 2 samples, limited by `oncoprint_top_genes` (default 40). 
 
@@ -231,7 +233,7 @@ The `ACMG_class` used by the SV and CNA filters and tiers comes from AnnotSV, wh
 |---|---|---|
 | **T1** | Any of the four SVTYPE matched `name_ST19_*` (empirical T-ALL CNA recurrence BED) hits. GAIN records match AMP + GAIN columns; LOSS records match DEL + LOSS columns. | max integer score across the four SVTYPE-matched `score_ST19_*` |
 | **T2** | No T-ALL reference hit, but ≥ 1 gene from `Gene_name` / `Closest_left` / `Closest_right` overlaps the `--candidateGenesFile` panel.  | count of overlapping candidate genes. |
-| **T3** | Passed the FILTER_CNA gate on other evidence (P_gain_source, ACMG 3–5, etc.). | `AnnotSV_ranking_score`. |
+| **T3** | Passed the FILTER_CNA on other evidence (P_gain_source, ACMG 3–5, etc.). | `AnnotSV_ranking_score`. |
 
 ### Single-nucleotide variants (SNV)
 

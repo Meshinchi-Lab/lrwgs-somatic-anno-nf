@@ -19,6 +19,7 @@ For the tumor-only somatic calls in this cohort:
 - cite Mikhail 2019 [3] as the somatic standard;
 - describe the AnnotSV `ACMG_class` as a pathogenicity score, not an ACMG somatic tier.
 
+The single nucleotide variants have larger support for clinical relevance for somatic acquired variants and in particular ClinGen/CGC/VICC annotations were available for the SNV annotation subworkflow, and the clinical filtering and tiering is informated by ClinGen best practices [3,7]. The AMP/ASCO/CAP Guidelines [7] for SNVs are relevant and have been considered in the filtering and prioritization report, but are not directly applied due to limitations on clincally prognostic annotations available.  
 
 ## References
 
@@ -28,3 +29,4 @@ For the tumor-only somatic calls in this cohort:
 4. Li MM, Datto M, Duncavage EJ, et al. Standards and guidelines for the interpretation and reporting of sequence variants in cancer: a joint consensus recommendation of the Association for Molecular Pathology, American Society of Clinical Oncology, and College of American Pathologists. *J Mol Diagn*. 2017;19(1):4–23. doi:[10.1016/j.jmoldx.2016.10.002](https://doi.org/10.1016/j.jmoldx.2016.10.002)
 5. AnnotSV SV ranking and classification documentation (adaptation of Riggs et al. 2020): <https://lbgi.fr/AnnotSV/ranking>
 6. Liu X, Gu L, Hao C, Xu W, Leng F, Zhang P, Li W. Systematic assessment of structural variant annotation tools for genomic interpretation. Life Sci Alliance. 2024 Dec 10;8(3):e202402949. doi: [10.26508/lsa.202402949](https://doi.org/10.1016/j.jmoldx.2016.10.002). PMID: 39658089; PMCID: PMC11632063.
+7. 	Griffith, Obi, Griffith, Malachi et al. Introduction to Clinical Interpretation of Somatic Cancer Variants. https://course.civicdb.org/somatic-variant-classification-guidelines.html
