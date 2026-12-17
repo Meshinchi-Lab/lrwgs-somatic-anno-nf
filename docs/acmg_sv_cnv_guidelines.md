@@ -1,10 +1,10 @@
 # A Note on Guidelines for Structural and Copy-Number Variants
 
-Last updated: 2026-11-18
+Last updated: 2026-12-17
 
 ## Summary
 
-There is no ACMG guideline for structural variants in general. ACMG covers them through two copy-number standards in *Genetics in Medicine*
+There is no ACMG guideline for structural variants in general. ACMG covers them through two copy-number standards in *Genetics in Medicine*. 
 
 - **Germline (constitutional) CNVs:** Riggs et al. 2020 (ACMG + ClinGen) [1].
 - **Tumor (acquired) CNAs, CN-LOH, and acquired SVs:** Mikhail et al. 2019 (ACMG + Cancer Genomics Consortium) [3], with AMP/ASCO/CAP-style clinical tiers [4]. Mikhail 2019 states that its recommendations should also apply to acquired structural variants detected by sequencing.
@@ -20,6 +20,9 @@ For the tumor-only somatic calls in this cohort:
 - describe the AnnotSV `ACMG_class` as a pathogenicity score, not an ACMG somatic tier.
 
 The single nucleotide variants have larger support for clinical relevance for somatic acquired variants and in particular ClinGen/CGC/VICC annotations were available for the SNV annotation subworkflow, and the clinical filtering and tiering is informated by ClinGen best practices [3,7]. The AMP/ASCO/CAP Guidelines [7] for SNVs are relevant and have been considered in the filtering and prioritization report, but are not directly applied due to limitations on clincally prognostic annotations available.  
+
+ClinGen, ACMG, AMP, and ASCO have initiated somatic variant work groups and the clinical relevance filtering and prioritization will continue to apply best practices informed by ClinGen Somatic Cancer Clinical Domain (CDWG)[https://www.clinicalgenome.org/curation-activities/somatic/].  
+
 
 ## References
 
